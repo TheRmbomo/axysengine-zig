@@ -17,20 +17,20 @@ pub const Shader = struct {
 };
 
 const CameraQuery = struct {
-	view_projection_matrix: glm.Mat4,
+	view_projection_matrix: *glm.Mat4,
 };
 
 const TransformQuery = struct{
-	translate: glm.Vec2,
-	transform: glm.Mat4,
-	needs_update: bool,
+	translate: *glm.Vec2,
+	transform: *glm.Mat4,
+	needs_update: *bool,
 };
 
 pub fn updateTransform(app: *App, _: u64) !void {
 	var query_list = try app.world.query(TransformQuery, null);
 	defer query_list.deinit();
 
-	for (query_list.items(.data)) |data| if (data.needs_update.*) {
+	for (query_list.items) |data| if (data.needs_update.*) {
 		const transform: *glm.Mat4 = data.transform;
 		data.needs_update.* = false;
 		transform.* = .identity;
@@ -41,32 +41,12 @@ pub fn updateTransform(app: *App, _: u64) !void {
 pub fn updateCamera(app: *App, _: u64) !void {
 	if (app.camera.first) |camera_node| {
 		const camera_entity: Entity(Camera) = camera_node.data;
-		const camera: world.PointerFields(Camera) = camera_entity.toPtrFields();
-
-		// camera.get(.view_projection_matrix).mulOf(
-		// camera.data.projection_matrix,
-		// camera.data.transform,
-		// );
-		// camera.data.get(.inverse_view_projection_matrix).inverseOf(
-		// camera.data.get(.view_projection_matrix)
-		// );
+		const camera = camera_entity.toPtrFields();
 
 		camera.needs_update.* = false;
 		camera.view_projection_matrix.mulOf(camera.projection_matrix, camera.transform);
 		camera.inverse_view_projection_matrix.inverseOf(camera.view_projection_matrix);
 	}
-
-// if (app.world.querySingle(struct {
-// projection_matrix: glm.Mat4,
-// transform: glm.Mat4,
-// view_projection_matrix: glm.Mat4,
-// inverse_view_projection_matrix: glm.Mat4,
-// needs_update: bool,
-// }, null)) |camera| if (camera.data.needs_update.*) {
-// camera.data.needs_update.* = false;
-// camera.data.view_projection_matrix.mulOf(camera.data.projection_matrix, camera.data.transform);
-// camera.data.inverse_view_projection_matrix.inverseOf(camera.data.view_projection_matrix);
-// };
 }
 
 pub fn render(app: *App, _: u64) !void {
@@ -75,31 +55,27 @@ pub fn render(app: *App, _: u64) !void {
 	const maybe_camera = app.world.querySingle(CameraQuery, null);
 
 	var query_list = try app.world.query(struct {
-		geometry: Geometry,
-		primitive_type: gl.PrimitiveType,
-		shader: Shader,
+		geometry: *Geometry,
+		primitive_type: *gl.PrimitiveType,
+		shader: *Shader,
 
-		transform: glm.Mat4,
-		color: glm.Vec3,
+		transform: *glm.Mat4,
+		color: *glm.Vec3,
 	}, null);
 	defer query_list.deinit();
 
-	for (query_list.items(.data)) |data| {
-		const shader: *Shader = data.shader;
-		if (shader.locations.len < 2) { continue; }
+	for (query_list.items) |data| {
+		if (data.shader.locations.len < 2) { continue; }
 
-		gl.useProgram(shader.program);
+		gl.useProgram(data.shader.program);
 
 		if (maybe_camera) |camera| {
-			const vp: *glm.Mat4 = camera.data.view_projection_matrix;
-			const transform: *glm.Mat4 = data.transform;
-
-			gl.uniformMatrix4fv(shader.locations[0], false, &[_][4][4]f32{
-				vp.mul(transform).data
+			gl.uniformMatrix4fv(data.shader.locations[0], false, &[_][4][4]f32{
+				camera.view_projection_matrix.mul(data.transform).data
 			});
 		}
 
-		gl.uniform3fv(shader.locations[1], &[_][3]f32{ data.color.toArray() });
+		gl.uniform3fv(data.shader.locations[1], &[_][3]f32{ data.color.toArray() });
 		gl.bindVertexArray(data.geometry.vao);
 		gl.drawArrays(data.primitive_type.*, 0, data.geometry.vertices);
 	}
@@ -110,12 +86,14 @@ pub fn swapWindow(app: *App, _: u64) !void {
 }
 
 const CollideQuery = struct{
-	translate: glm.Vec2,
-	collides: bool,
-	collision_local_radius_sq: f32,
+	id: world.EntityID,
+	translate: *glm.Vec2,
+	collides: *bool,
+	collision_local_radius_sq: *f32,
 };
 
 const HoverQuery = struct{
+	id: world.EntityID,
 	hovered: void,
 };
 
@@ -136,32 +114,32 @@ pub fn findIntersections(app: *App) !void {
 	var query_list = try app.world.query(CollideQuery, HoverQuery);
 	defer query_list.deinit();
 
-	for (query_list.items(.data), query_list.items(.id)) |data, id| {
+	for (query_list.items) |data| {
 		if (!data.collides.*) continue;
 
 		var point = point4.vec2();
 		point.subWith(data.translate);
 		if (point.len2() <= data.collision_local_radius_sq.*) {
-			if (app.world.getComponent(id, glm.Vec3, "color")) |color| {
+			if (app.world.getComponent(data.id, glm.Vec3, "color")) |color| {
 				color.* = .blue;
 			}
 			// setComponent changes archetypes and makes pointers invalid. How to counter that?
-			try app.world.setComponent(id, "hovered", {});
+			try app.world.setComponent(data.id, "hovered", {});
 		}
 	}
 
 	var hover_query_list = try app.world.query(HoverQuery, null);
 	defer hover_query_list.deinit();
 
-	for (hover_query_list.items(.id)) |id| {
-		if (app.world.getComponent(id, bool, "collides")) |collides| {
+	for (hover_query_list.items) |data| {
+		if (app.world.getComponent(data.id, bool, "collides")) |collides| {
 			if (!collides.*) {
-				try app.world.removeComponent(id, void, "hovered");
+				try app.world.removeComponent(data.id, void, "hovered");
 				continue;
 			}
 		}
 
-		if (app.world.matchComponents(id, struct {
+		if (app.world.matchComponents(data.id, struct {
 			translate: *glm.Vec2,
 			collision_local_radius_sq: *f32,
 			color: ?*glm.Vec3,
@@ -173,7 +151,7 @@ pub fn findIntersections(app: *App) !void {
 					color.* = .white;
 				}
 				// removeComponent changes archetypes and makes pointers invalid. How to counter that?
-				try app.world.removeComponent(id, void, "hovered");
+				try app.world.removeComponent(data.id, void, "hovered");
 			}
 		}
 	}

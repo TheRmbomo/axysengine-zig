@@ -1,0 +1,23 @@
+.{
+    .name = "test-axys",
+    .version = "0.0.0",
+    .dependencies = .{
+        .sdl = .{
+            .url = "git+https://github.com/ikskuh/SDL.zig#38ca4efa99d05431902021df0997f804a6c6d4f3",
+            .hash = "1220dc7b8b63eab7a4184fde897e51f8f1301d8615a0bbb0c9f8f0b693fa38055c4e",
+        },
+        .zgl = .{
+            .url = "https://github.com/ziglibs/zgl/archive/620612a10569cda8153dafd454ef016dd0a6bcff.tar.gz",
+            .hash = "12203a12cd14d69f6c495e3968640be4770740f8f332993af7987b75b9a490db96f2",
+        },
+        .ziglm = .{
+            .url = "git+https://github.com/karlobratko/ziglm#32c8b82c915441d5214764bc00e8f442a111c955",
+            .hash = "122053777cb949da7e3985f429328b61428aae8bf8b228e96cabfcb502f7439c2b9e",
+        },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

@@ -1,0 +1,90 @@
+const std = @import("std");
+const Mat4 = @import("mat.zig").Mat4;
+
+pub const Vec2 = struct {
+	x: f32,
+	y: f32,
+
+	pub const zero = Vec2{ .x = 0, .y = 0 };
+	pub const _x = Vec2{ .x = 1, .y = 0 };
+	pub const _y = Vec2{ .x = 0, .y = 1 };
+
+	pub fn addWith(self: *@This(), b: *const @This()) void {
+		self.x += b.x;
+		self.y += b.y;
+	}
+
+	pub fn subWith(self: *@This(), b: *const @This()) void {
+		self.x -= b.x;
+		self.y -= b.y;
+	}
+
+	pub fn len2(self: *const @This()) f32 {
+		return self.x*self.x + self.y*self.y;
+	}
+
+	pub fn vec4(self: *const @This(), z: f32, w: f32) Vec4 {
+		return Vec4{ .x = self.x, .y = self.y, .z = z, .w = w };
+	}
+};
+
+pub const Vec3 = struct {
+	x: f32,
+	y: f32,
+	z: f32,
+
+	pub const zero = Vec3{ .x = 0, .y = 0, .z = 0 };
+	pub const one = Vec3{ .x = 1, .y = 1, .z = 1 };
+
+	pub const _x = Vec3{ .x = 1, .y = 0, .z = 0 };
+	pub const _y = Vec3{ .x = 0, .y = 1, .z = 0 };
+	pub const _z = Vec3{ .x = 0, .y = 0, .z = 1 };
+
+	pub const white = one;
+	pub const red = _x;
+	pub const green = _y;
+	pub const blue = _z;
+
+	pub inline fn toArray(v: *const @This()) [3]f32 { return .{ v.x, v.y, v.z }; }
+};
+
+pub const Vec4 = struct {
+	x: f32,
+	y: f32,
+	z: f32,
+	w: f32,
+
+	pub const zero = Vec4{ .x = 0, .y = 0, .z = 0, .w = 0 };
+	pub const _x = Vec4{ .x = 1, .y = 0, .z = 0, .w = 0 };
+	pub const _y = Vec4{ .x = 0, .y = 1, .z = 0, .w = 0 };
+	pub const _z = Vec4{ .x = 0, .y = 1, .z = 1, .w = 0 };
+	pub const _w = Vec4{ .x = 0, .y = 1, .z = 0, .w = 1 };
+
+	pub fn addWith(self: *@This(), b: *const @This()) void {
+		self.x += b.x;
+		self.y += b.y;
+		self.z += b.z;
+		self.w += b.w;
+	}
+
+	pub fn subWith(self: *@This(), b: *const @This()) void {
+		self.x -= b.x;
+		self.y -= b.y;
+		self.z -= b.z;
+		self.w -= b.w;
+	}
+
+	pub fn len2(self: *const @This()) f32 {
+		return self.x*self.x + self.y*self.y + self.z*self.z + self.w*self.w;
+	}
+
+	pub fn vec2(v: Vec4) Vec2 { return .{ .x = v.x, .y = v.y }; }
+
+	pub inline fn field(i: usize) [:0]const u8 { return switch(i) {
+		0 => std.meta.fieldInfo(@This(), .x).name,
+		1 => std.meta.fieldInfo(@This(), .y).name,
+		2 => std.meta.fieldInfo(@This(), .z).name,
+		3 => std.meta.fieldInfo(@This(), .w).name,
+		else => unreachable,
+	}; }
+};

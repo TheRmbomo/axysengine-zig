@@ -5,7 +5,7 @@ const sdl = @import("sdl2");
 
 const App = @import("app.zig").App;
 const Camera = @import("app.zig").Camera;
-const QueryItem = @import("ecs/world.zig").QueryItem;
+const world = @import("ecs/world.zig");
 const Geometry = @import("gl/geometry.zig").Geometry;
 const createGeometry = @import("gl/geometry.zig").createGeometry;
 const circle_primitive = @import("gl/primitives.zig").circle;
@@ -36,7 +36,12 @@ pub fn main() !void {
 	var app = try App.init(allocator);
 	defer app.deinit();
 
-	app.on_right_click = rightClick;
+	app.onLeftDown = leftDown;
+	app.onLeftUp = leftUp;
+	// app.onLeftCick = leftClick;
+	app.onRightClick = rightClick;
+
+	app.onMouseMove = mouseMove;
 
 	const window_entity = try app.world.newEntity(Window{
 		.width = @as(i32, window_width),
@@ -52,7 +57,7 @@ pub fn main() !void {
 		.transform = glm.Mat4.identity,
 		.view_projection_matrix = glm.Mat4.identity,
 		.inverse_view_projection_matrix = glm.Mat4.identity,
-		.needs_update = true,
+		.update_projection = true,
 	});
 
 	var camera_node = App.CameraNode{ .data = camera };
@@ -100,35 +105,52 @@ pub fn main() !void {
 	}
 }
 
-pub fn rightClick(app: *App, x: i32, y: i32) void {
+pub fn leftDown(app: *App, _: i32, _: i32) !void {
+	var hover_query_list = try app.world.query(systems.HoverQuery, systems.HeldQuery);
+	defer hover_query_list.deinit();
+
+	for (hover_query_list.items) |data| {
+		try app.world.setComponent(data.id, "held", {});
+
+		if (app.world.getComponent(data.id, glm.Vec2, "translate")) |translate| {
+			var offset = translate.*;
+			// var offset = app.screenToWorld(app.mouse);
+			// offset.subWith(translate);
+			offset.subWith(&app.screenToWorld(app.mouse));
+			try app.world.setComponent(data.id, "hold_offset", offset);
+		}
+	}
+}
+
+pub fn leftUp(app: *App, _: i32, _: i32) !void {
+	var held_query_list = try app.world.query(systems.HeldQuery, null);
+	defer held_query_list.deinit();
+
+	for (held_query_list.items) |data| {
+		try app.world.removeComponent(data.id, void, "held");
+		try app.world.removeComponent(data.id, glm.Vec2, "hold_offset");
+	}
+}
+
+pub fn leftClick(app: *App, x: i32, y: i32) void {
+	_ = app; _ = x; _ = y;
+}
+
+pub fn rightClick(app: *App, _: i32, _: i32) !void {
+	if (app.world.querySingle(systems.HoverQuery, null) != null) return;
+
 	const circle_geometry = geometry_map.get("circle");
 	const default_shader = shader_map.get("default");
 
 	if (circle_geometry == null or default_shader == null) { return; }
 
-	const window = app.window.first.?.data;
-	const camera = app.camera.first.?.data;
-	const ivp: *glm.Mat4 = camera.get(.inverse_view_projection_matrix);
-
-	const f_x: f32 = @floatFromInt(x);
-	const f_y: f32 = @floatFromInt(y);
-	const f_w: f32 = @floatFromInt(window.get(.width).*);
-	const f_h: f32 = @floatFromInt(window.get(.height).*);
-
-	var point = glm.Vec4{
-		.x = 2 * f_x / f_w - 1,
-		.y = 1 - 2 * f_y / f_h,
-		.z = 0, .w = 1,
-	};
-	ivp.mul4x1With(&point);
-
 	_ = app.world.newEntity(.{
 		.geometry = circle_geometry.?,
 		.shader = default_shader.?,
 
-		.translate = point.vec2(),
+		.translate = app.screenToWorld(app.mouse),
 		.transform = glm.Mat4.identity,
-		.needs_update = true,
+		.update_transform = true,
 
 		.collides = true,
 		.collision_local_radius_sq = @as(f32, 0.25),
@@ -136,6 +158,24 @@ pub fn rightClick(app: *App, x: i32, y: i32) void {
 		.color = glm.Vec3.white,
 		.primitive_type = circle_primitive.type,
 	}) catch {};
+}
+
+pub fn mouseMove(app: *App, _: i32, _: i32) !void {
+	var held_query_list = try app.world.query(systems.HeldQuery, null);
+	defer held_query_list.deinit();
+
+	for (held_query_list.items) |held_data| {
+		if (app.world.matchComponents(held_data.id, struct{
+			update_transform: *bool,
+			translate: *glm.Vec2,
+			hold_offset: *glm.Vec2,
+		})) |data| {
+			var new_position = app.screenToWorld(app.mouse);
+			new_position.addWith(data.hold_offset);
+			data.translate.* = new_position;
+			data.update_transform.* = true;
+		}
+	}
 }
 
 test {

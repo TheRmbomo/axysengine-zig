@@ -16,43 +16,44 @@ pub const Shader = struct {
 	locations: []const ?u32,
 };
 
-const CameraQuery = struct {
-	view_projection_matrix: *glm.Mat4,
-};
-
 const TransformQuery = struct{
 	translate: *glm.Vec2,
 	transform: *glm.Mat4,
-	needs_update: *bool,
+	update_transform: *bool,
 };
 
 pub fn updateTransform(app: *App, _: u64) !void {
 	var query_list = try app.world.query(TransformQuery, null);
 	defer query_list.deinit();
 
-	for (query_list.items) |data| if (data.needs_update.*) {
+	for (query_list.items) |data| if (data.update_transform.*) {
 		const transform: *glm.Mat4 = data.transform;
-		data.needs_update.* = false;
+		data.update_transform.* = false;
 		transform.* = .identity;
-		transform.mulWith(&glm.Mat4.translate(data.translate.x, data.translate.y, 0));
+		transform.mulWith(&data.translate.mat4(0));
 	};
 }
 
 pub fn updateCamera(app: *App, _: u64) !void {
 	if (app.camera.first) |camera_node| {
-		const camera_entity: Entity(Camera) = camera_node.data;
-		const camera = camera_entity.toPtrFields();
-
-		camera.needs_update.* = false;
-		camera.view_projection_matrix.mulOf(camera.projection_matrix, camera.transform);
-		camera.inverse_view_projection_matrix.inverseOf(camera.view_projection_matrix);
+		if (app.world.matchComponents(camera_node.data.id, struct{
+			update_projection: *bool,
+			transform: *glm.Mat4,
+			projection_matrix: *glm.Mat4,
+			view_projection_matrix: *glm.Mat4,
+			inverse_view_projection_matrix: *glm.Mat4,
+		})) |camera| {
+			camera.update_projection.* = false;
+			camera.view_projection_matrix.mulOf(camera.projection_matrix, camera.transform);
+			camera.inverse_view_projection_matrix.inverseOf(camera.view_projection_matrix);
+		}
 	}
 }
 
 pub fn render(app: *App, _: u64) !void {
 	gl.clear(.{ .color = true, .depth = true });
 
-	const maybe_camera = app.world.querySingle(CameraQuery, null);
+	const camera = app.camera.first.?.data;
 
 	var query_list = try app.world.query(struct {
 		geometry: *Geometry,
@@ -68,13 +69,9 @@ pub fn render(app: *App, _: u64) !void {
 		if (data.shader.locations.len < 2) { continue; }
 
 		gl.useProgram(data.shader.program);
-
-		if (maybe_camera) |camera| {
-			gl.uniformMatrix4fv(data.shader.locations[0], false, &[_][4][4]f32{
-				camera.view_projection_matrix.mul(data.transform).data
-			});
-		}
-
+		gl.uniformMatrix4fv(data.shader.locations[0], false, &[_][4][4]f32{
+			camera.get(.view_projection_matrix).mul(data.transform).data
+		});
 		gl.uniform3fv(data.shader.locations[1], &[_][3]f32{ data.color.toArray() });
 		gl.bindVertexArray(data.geometry.vao);
 		gl.drawArrays(data.primitive_type.*, 0, data.geometry.vertices);
@@ -92,24 +89,20 @@ const CollideQuery = struct{
 	collision_local_radius_sq: *f32,
 };
 
-const HoverQuery = struct{
+pub const HoverQuery = struct{
 	id: world.EntityID,
 	hovered: void,
 };
 
+pub const HeldQuery = struct{
+	id: world.EntityID,
+	held: void,
+};
+
 pub fn findIntersections(app: *App) !void {
-	const window: Entity(Window) = app.window.first.?.data;
-	const f_w: f32 = @floatFromInt(window.get(.width).*);
-	const f_h: f32 = @floatFromInt(window.get(.height).*);
+	if (app.world.querySingle(HeldQuery, null) != null) return;
 
-	var point4 = glm.Vec4{
-		.x = 2 * app.mouse.x / f_w - 1,
-		.y = 1 - 2 * app.mouse.y / f_h,
-		.z = 0, .w = 1,
-	};
-
-	const camera: Entity(Camera) = app.camera.first.?.data;
-	camera.get(.inverse_view_projection_matrix).mul4x1With(&point4);
+	const world_point = app.screenToWorld(app.mouse);
 
 	var query_list = try app.world.query(CollideQuery, HoverQuery);
 	defer query_list.deinit();
@@ -117,7 +110,7 @@ pub fn findIntersections(app: *App) !void {
 	for (query_list.items) |data| {
 		if (!data.collides.*) continue;
 
-		var point = point4.vec2();
+		var point = world_point;
 		point.subWith(data.translate);
 		if (point.len2() <= data.collision_local_radius_sq.*) {
 			if (app.world.getComponent(data.id, glm.Vec3, "color")) |color| {
@@ -139,12 +132,13 @@ pub fn findIntersections(app: *App) !void {
 			}
 		}
 
-		if (app.world.matchComponents(data.id, struct {
+		if (app.world.matchComponents(data.id, struct{
 			translate: *glm.Vec2,
 			collision_local_radius_sq: *f32,
 			color: ?*glm.Vec3,
+			held: ?void,
 		})) |hovered| {
-			var point = point4.vec2();
+			var point = world_point;
 			point.subWith(hovered.translate);
 			if (point.len2() > hovered.collision_local_radius_sq.*) {
 				if (hovered.color) |color| {

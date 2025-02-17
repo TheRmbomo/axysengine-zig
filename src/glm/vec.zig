@@ -9,6 +9,10 @@ pub const Vec2 = struct {
 	pub const _x = Vec2{ .x = 1, .y = 0 };
 	pub const _y = Vec2{ .x = 0, .y = 1 };
 
+	pub fn mat4(self: *const @This(), z: f32) Mat4 {
+		return Mat4.translate(self.x, self.y, z);
+	}
+
 	pub fn addWith(self: *@This(), b: *const @This()) void {
 		self.x += b.x;
 		self.y += b.y;
@@ -26,6 +30,15 @@ pub const Vec2 = struct {
 	pub fn vec4(self: *const @This(), z: f32, w: f32) Vec4 {
 		return Vec4{ .x = self.x, .y = self.y, .z = z, .w = w };
 	}
+
+	pub fn format(
+        self: @This(),
+        comptime _: []const u8,
+        _: std.fmt.FormatOptions,
+        writer: anytype,
+    ) !void {
+        _ = try writer.print("Vec2{{{d:.2}, {d:.2}}}", .{self.x, self.y});
+    }
 };
 
 pub const Vec3 = struct {

@@ -39,10 +39,11 @@ pub const World = struct {
 	}
 
 	const FieldType = union(enum) {
-		void: void,
-		id: void,
+		void,
+		id,
 		pointer: type,
-		optional: type,
+		optional_void,
+		optional_ptr: type,
 	};
 
 	fn queryFieldType(comptime field: std.builtin.Type.StructField) FieldType {
@@ -59,10 +60,10 @@ pub const World = struct {
 			);
 
 			break :ptr .{ .pointer = Component };
-		} else if (field_type == .optional and @typeInfo(field_type.optional.child) == .pointer) opt: {
-			const OptionalComponent = @typeInfo(field_type.optional.child).pointer.child;
-			break :opt .{ .optional = OptionalComponent };
-		}
+		} else if (field_type == .optional and @typeInfo(field_type.optional.child) == .void)
+			.optional_void
+		else if (field_type == .optional and @typeInfo(field_type.optional.child) == .pointer)
+			.{ .optional_ptr = @typeInfo(field_type.optional.child).pointer.child }
 		else @compileError(
 			"Query field '" ++ field.name ++ "' must be void, EntityID, *, or ?*"
 		);
@@ -85,11 +86,10 @@ pub const World = struct {
 
 			inline for (fields) |field| switch (queryFieldType(field)) {
 				.void => if (!archetype.contains(void, field.name)) continue :each_archetype,
-				.id => continue,
 				.pointer => |Component| if (!archetype.contains(Component, field.name)) {
 					continue :each_archetype;
 				},
-				.optional => continue,
+				else => continue,
 			};
 
 			if (exclude) |Exclude| {
@@ -99,11 +99,10 @@ pub const World = struct {
 					.void => if (!archetype.contains(void, field.name)) {
 						match_exclude = false;
 					},
-					.id => continue,
 					.pointer => |Component| if (!archetype.contains(Component, field.name)) {
 						match_exclude = false;
 					},
-					.optional => continue,
+					else => continue,
 				};
 				if (match_exclude) continue :each_archetype;
 			}
@@ -118,7 +117,11 @@ pub const World = struct {
 						const ptr = world.entities.get(entity_id).?;
 						@field(item, field.name) = component_list.get(ptr.row_index);
 					},
-					.optional => |Component| {
+					.optional_void => {
+						if (archetype.get(void, field.name)) @field(item, field.name) = {}
+						else @field(item, field.name) = null;
+					},
+					.optional_ptr => |Component| {
 						if (archetype.get(Component, field.name)) |component_list| {
 							const ptr = world.entities.get(entity_id).?;
 							@field(item, field.name) = component_list.get(ptr.row_index);
@@ -147,11 +150,10 @@ pub const World = struct {
 
 			inline for (fields) |field| switch (queryFieldType(field)) {
 				.void => if (!archetype.contains(void, field.name)) continue :each_archetype,
-				.id => continue,
 				.pointer => |Component| if (!archetype.contains(Component, field.name)) {
 					continue :each_archetype;
 				},
-				.optional => continue,
+				else => continue,
 			};
 
 			if (exclude) |Exclude| {
@@ -161,11 +163,10 @@ pub const World = struct {
 					.void => if (!archetype.contains(void, field.name)) {
 						match_exclude = false;
 					},
-					.id => continue,
 					.pointer => |Component| if (!archetype.contains(Component, field.name)) {
 						match_exclude = false;
 					},
-					.optional => continue,
+					else => continue,
 				};
 				if (match_exclude) continue :each_archetype;
 			}
@@ -180,7 +181,11 @@ pub const World = struct {
 						const ptr = world.entities.get(entity_id).?;
 						@field(item, field.name) = component_list.get(ptr.row_index);
 					},
-					.optional => |Component| {
+					.optional_void => {
+						if (archetype.get(void, field.name)) @field(item, field.name) = {}
+						else @field(item, field.name) = null;
+					},
+					.optional_ptr => |Component| {
 						if (archetype.get(Component, field.name)) |component_list| {
 							const ptr = world.entities.get(entity_id).?;
 							@field(item, field.name) = component_list.get(ptr.row_index);
@@ -194,7 +199,7 @@ pub const World = struct {
 		return null;
 	}
 
-	pub inline fn archetypeByID(world: *World, entity: EntityID) *Archetype {
+	pub inline fn archetypeByID(world: *const World, entity: EntityID) *Archetype {
 		const ptr = world.entities.get(entity).?;
 		return &world.archetypes.values()[ptr.archetype_index];
 	}
@@ -230,6 +235,9 @@ pub const World = struct {
 				const component_list = archetype.get(Component, field.name) orelse return null;
 				const ptr = world.entities.get(entity).?;
 				@field(item, field.name) = component_list.get(ptr.row_index);
+			} else if (field_Type == .optional and @typeInfo(field_Type.optional.child) == .void) {
+				if (archetype.get(void, field.name) != null) @field(item, field.name) = {}
+				else @field(item, field.name) = null;
 			} else if (field_Type == .optional and @typeInfo(field_Type.optional.child) == .pointer) {
 				const OptionalComponent = @typeInfo(field_Type.optional.child).pointer.child;
 				if (OptionalComponent == void) @compileError(
@@ -258,8 +266,8 @@ pub const World = struct {
 		const new_hash = old_archetype.newHash(.set, Component, name);
 
 		const new_archetype_entry = try world.archetypes.getOrPut(world.allocator, new_hash);
+		// old_archetype may become invalid after world.archetypes.getOrPut, so redefine it
 		old_archetype = world.archetypeByID(entity);
-
 		if (!new_archetype_entry.found_existing) {
 			new_archetype_entry.value_ptr.* = Archetype{.hash = 0};
 			var new_archetype: *Archetype = new_archetype_entry.value_ptr;
@@ -347,6 +355,8 @@ pub const World = struct {
 		if (new_hash == old_hash) return;
 
 		const new_archetype_entry = try world.archetypes.getOrPut(world.allocator, new_hash);
+		// old_archetype may become invalid after world.archetypes.getOrPut, so redefine it
+		old_archetype = world.archetypeByID(entity);
 		if (!new_archetype_entry.found_existing) {
 			var new_archetype: *Archetype = new_archetype_entry.value_ptr;
 			new_archetype.* = Archetype{.hash = 0};

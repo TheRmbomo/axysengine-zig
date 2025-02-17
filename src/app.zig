@@ -19,11 +19,13 @@ pub const Camera = struct{
 	transform: glm.Mat4,
 	view_projection_matrix: glm.Mat4,
 	inverse_view_projection_matrix: glm.Mat4,
-	needs_update: bool,
+	update_projection: bool,
 };
 
 const WindowStack = std.SinglyLinkedList(Entity(Window));
 const CameraStack = std.SinglyLinkedList(Entity(Camera));
+
+const MouseHandler = ?*const fn (app: *App, x: i32, y: i32) error{OutOfMemory}!void;
 
 pub const App = struct {
 	running: bool = true,
@@ -37,7 +39,16 @@ pub const App = struct {
 	mouse_last_pressed_left: ?error{Unsupported}!std.time.Instant = null,
 	mouse_last_pressed_right: ?error{Unsupported}!std.time.Instant = null,
 
-	on_right_click: ?*const fn (app: *App, x: i32, y: i32) void = null,
+	onLeftDown: MouseHandler = null,
+	onLeftUp: MouseHandler = null,
+	onLeftCick: MouseHandler = null,
+	onLeftHold: MouseHandler = null,
+	onRightDown: MouseHandler = null,
+	onRightUp: MouseHandler = null,
+	onRightClick: MouseHandler = null,
+	onRightHold: MouseHandler = null,
+
+	onMouseMove: MouseHandler = null,
 
 	// fps_window: [600]f32 = undefined,
 	// fps_window_index: usize = 0,
@@ -84,15 +95,30 @@ pub const App = struct {
 					.right => &app.mouse_last_pressed_right,
 					else => null
 				})) |gesture| switch (gesture) {
-					.mouse_right_click => if (app.on_right_click) |on_right_click| on_right_click(
-						app, event.x, event.y,
-					),
-					else => {}
+					.mouse_left_down => if (app.onLeftDown) |act| act(app, event.x, event.y) catch {},
+					.mouse_left_click => {
+						if (app.onLeftUp) |act| act(app, event.x, event.y) catch {};
+						if (app.onLeftCick) |act| act(app, event.x, event.y) catch {};
+					},
+					.mouse_left_hold => {
+						if (app.onLeftUp) |act| act(app, event.x, event.y) catch {};
+						if (app.onLeftHold) |act| act(app, event.x, event.y) catch {};
+					},
+					.mouse_right_down => if (app.onRightDown) |act| act(app, event.x, event.y) catch {},
+					.mouse_right_click => {
+						if (app.onRightUp) |act| act(app, event.x, event.y) catch {};
+						if (app.onRightClick) |act| act(app, event.x, event.y) catch {};
+					},
+					.mouse_right_hold => {
+						if (app.onRightUp) |act| act(app, event.x, event.y) catch {};
+						if (app.onRightHold) |act| act(app, event.x, event.y) catch {};
+					},
 				};
 			},
 			.mouse_motion => |event| {
 				app.mouse.x = @floatFromInt(event.x);
 				app.mouse.y = @floatFromInt(event.y);
+				if (app.onMouseMove) |act| act(app, event.x, event.y) catch {};
 			},
 
 			.audio_device_added,
@@ -104,6 +130,22 @@ pub const App = struct {
 
 			else => std.debug.print("{any}\n", .{ev}),
 		};
+	}
+
+	pub fn screenToWorld(app: *const App, screen_point: glm.Vec2) glm.Vec2 {
+		const window: Entity(Window) = app.window.first.?.data;
+		const f_w: f32 = @floatFromInt(window.get(.width).*);
+		const f_h: f32 = @floatFromInt(window.get(.height).*);
+
+		var point4 = glm.Vec4{
+			.x = 2 * screen_point.x / f_w - 1,
+			.y = 1 - 2 * screen_point.y / f_h,
+			.z = 0, .w = 1,
+		};
+
+		const camera: Entity(Camera) = app.camera.first.?.data;
+		camera.get(.inverse_view_projection_matrix).mul4x1With(&point4);
+		return point4.vec2();
 	}
 };
 

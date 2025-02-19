@@ -42,6 +42,7 @@ pub const World = struct {
 		void,
 		id,
 		pointer: type,
+		// slice: type,
 		optional_void,
 		optional_ptr: type,
 	};
@@ -55,17 +56,28 @@ pub const World = struct {
 			const Component = field_type.pointer.child;
 			if (Component == void) @compileError(
 				"Query field '" ++ field.name ++ "': void cannot be * or ?*"
-			) else if (Component == EntityID) @compileError(
-				"Query field '" ++ field.name ++ "': EntityID cannot be * or ?*"
 			);
 
-			break :ptr .{ .pointer = Component };
+			break :ptr switch (field_type.pointer.size) {
+				.one => .{ .pointer = Component },
+				// .slice => .{ .slice = Component },
+				else => @compileError(
+					"Query field '" ++ field.name ++ "': " ++ @typeName(field.type) ++ " is invalid."
+				)
+			};
 		} else if (field_type == .optional and @typeInfo(field_type.optional.child) == .void)
 			.optional_void
-		else if (field_type == .optional and @typeInfo(field_type.optional.child) == .pointer)
-			.{ .optional_ptr = @typeInfo(field_type.optional.child).pointer.child }
-		else @compileError(
-			"Query field '" ++ field.name ++ "' must be void, EntityID, *, or ?*"
+		else if (
+			field_type == .optional and @typeInfo(field_type.optional.child) == .pointer
+		) opt_ptr: {
+			const Component = @typeInfo(field_type.optional.child).pointer.child;
+			if (Component == void) @compileError(
+				"Query field '" ++ field.name ++ "': void cannot be * or ?*"
+			);
+
+			break :opt_ptr .{ .optional_ptr = Component };
+		} else @compileError(
+			"Query field '" ++ field.name ++ "' must be (?)void, ((?)*)EntityID, or (?)*T"
 		);
 	}
 
@@ -113,8 +125,10 @@ pub const World = struct {
 					.void => @field(item, field.name) = {},
 					.id => @field(item, field.name) = entity_id,
 					.pointer => |Component| {
+						// @compileLog(@typeName(field.type), @typeName(Component));
 						const component_list = archetype.get(Component, field.name).?;
 						const ptr = world.entities.get(entity_id).?;
+						// switch (@typeInfo(field.type).pointer)
 						@field(item, field.name) = component_list.get(ptr.row_index);
 					},
 					.optional_void => {
@@ -205,10 +219,11 @@ pub const World = struct {
 	}
 
 	pub fn getComponent(
-		world: *World, entity: EntityID, comptime Component: type, comptime name: []const u8,
+		world: *World, entity: EntityID, comptime Component: type, name: []const u8,
 	) ?*Component {
 		const archetype = world.archetypeByID(entity);
 		const component_list = archetype.get(Component, name) orelse return null;
+
 		const ptr = world.entities.get(entity).?;
 		return component_list.get(ptr.row_index);
 	}
@@ -256,7 +271,7 @@ pub const World = struct {
 	}
 
 	pub fn setComponent(
-		world: *World, entity: EntityID, comptime name: []const u8, value: anytype,
+		world: *World, entity: EntityID, name: []const u8, value: anytype,
 	) error{OutOfMemory}!void {
 		var old_archetype = world.archetypeByID(entity);
 
@@ -271,7 +286,7 @@ pub const World = struct {
 		if (!new_archetype_entry.found_existing) {
 			new_archetype_entry.value_ptr.* = Archetype{.hash = 0};
 			var new_archetype: *Archetype = new_archetype_entry.value_ptr;
-			var old_column_iter = old_archetype.componentLists.iterator();
+			var old_column_iter = old_archetype.component_lists.iterator();
 			while (old_column_iter.next()) |old_column_entry| {
 				const column_name = old_column_entry.key_ptr.*;
 
@@ -283,7 +298,7 @@ pub const World = struct {
 					std.debug.assert(world.archetypes.swapRemove(new_hash));
 					return err;
 				};
-				new_archetype.componentLists.put(world.allocator, column_name, list) catch |err| {
+				new_archetype.component_lists.put(world.allocator, column_name, list) catch |err| {
 					std.debug.assert(world.archetypes.swapRemove(new_hash));
 					return err;
 				};
@@ -316,10 +331,10 @@ pub const World = struct {
 		const new_row = try new_archetype.new(world.allocator, entity);
 		const old_ptr = world.entities.get(entity).?;
 
-		var old_column_iter = old_archetype.componentLists.iterator();
+		var old_column_iter = old_archetype.component_lists.iterator();
 		while (old_column_iter.next()) |old_column_entry| {
 			const old_component_list = old_column_entry.value_ptr;
-			var new_component_list = new_archetype.componentLists.get(old_column_entry.key_ptr.*).?;
+			var new_component_list = new_archetype.component_lists.get(old_column_entry.key_ptr.*).?;
 			new_component_list.copy(
 				&new_component_list, new_row, old_component_list, old_ptr.row_index,
 			) catch |err| {
@@ -336,7 +351,7 @@ pub const World = struct {
 		const swapped_entity_id = old_archetype.entity_ids.items[old_archetype.entity_ids.items.len - 1];
 		old_archetype.removeRow(old_ptr.row_index);
 
-		try world.entities.put(world.allocator, swapped_entity_id, old_ptr);
+		world.entities.putAssumeCapacity(swapped_entity_id, old_ptr);
 		try world.entities.put(world.allocator, entity, Pointer{
 			.archetype_index = @intCast(new_archetype_entry.index),
 			.row_index = new_row,
@@ -347,7 +362,7 @@ pub const World = struct {
 	pub fn removeComponent(
 		world: *World, entity: EntityID,
 		comptime Component: type,
-		comptime name: []const u8,
+		name: []const u8,
 	) !void {
 		var old_archetype = world.archetypeByID(entity);
 		const old_hash = old_archetype.hash;
@@ -383,7 +398,7 @@ pub const World = struct {
 		const swapped_entity_id = old_archetype.entity_ids.getLast();
 		old_archetype.removeRow(old_ptr.row_index);
 
-		try world.entities.put(world.allocator, swapped_entity_id, old_ptr);
+		world.entities.putAssumeCapacity(swapped_entity_id, old_ptr);
 		try world.entities.put(world.allocator, entity, Pointer{
 			.archetype_index = @intCast(new_archetype_entry.index),
 			.row_index = new_row,
@@ -428,8 +443,10 @@ pub const World = struct {
 
 	pub fn remove(world: *World, entity_id: EntityID) bool {
 		const archetype = world.archetypeByID(entity_id);
-		const row_index = world.entities.get(entity_id).?.row_index;
-		archetype.removeRow(row_index);
+		const entity_ptr = world.entities.get(entity_id).?;
+		const swapped_entity_id = archetype.entity_ids.getLast();
+		archetype.removeRow(entity_ptr.row_index);
+		world.entities.putAssumeCapacity(swapped_entity_id, entity_ptr);
 		return world.entities.remove(entity_id);
 	}
 
@@ -449,6 +466,21 @@ pub const World = struct {
 		return entity;
 	}
 
+	pub inline fn getEntity(
+		world: *World, comptime EntityType: type, entity_id: EntityID,
+	) ?Entity(EntityType) {
+		const entity = Entity(EntityType){
+			.world = world,
+			.id = entity_id,
+		};
+
+		inline for (std.meta.fields(EntityType)) |field| {
+			if (!world.getComponent(entity.id, field.type, field.name)) return null;
+		}
+
+		return entity;
+	}
+
 	pub fn deinit(world: *World) void {
 		for (world.archetypes.values()) |*archetype| {
 			archetype.deinit(world.allocator);
@@ -458,35 +490,3 @@ pub const World = struct {
 		world.archetypes.deinit(world.allocator);
 	}
 };
-
-pub fn MultiArrayList(comptime T: type) type {
-	return struct {
-        bytes: [*]align(@alignOf(T)) u8 = undefined,
-        len: usize = 0,
-        capacity: usize = 0,
-		allocator: std.mem.Allocator,
-		
-        const Field = std.meta.FieldEnum(T);
-
-        fn FieldType(comptime field: Field) type {
-            return std.meta.fieldInfo(T, field).type;
-        }
-
-		pub fn init(allocator: std.mem.Allocator) @This() {
-			return MultiArrayList(T){.allocator = allocator};
-		}
-
-        pub fn append(self: *@This(), elem: T) !void {
-			return std.MultiArrayList(T).append(@ptrCast(@alignCast(self)), self.allocator, elem);
-        }
-
-        pub fn items(self: @This(), comptime field: Field) []FieldType(field) {
-			const mal_ptr: *const std.MultiArrayList(T) = @ptrCast(@alignCast(&self));
-            return std.MultiArrayList(T).slice(mal_ptr.*).items(field);
-        }
-
-        pub fn deinit(self: *@This()) void {
-			return std.MultiArrayList(T).deinit(@ptrCast(@alignCast(self)), self.allocator);
-        }
-	};
-}

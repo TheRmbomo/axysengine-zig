@@ -8,19 +8,59 @@ pub const Vec2 = struct {
 	pub const zero = Vec2{ .x = 0, .y = 0 };
 	pub const _x = Vec2{ .x = 1, .y = 0 };
 	pub const _y = Vec2{ .x = 0, .y = 1 };
+	pub const one = Vec2{ .x = 1, .y = 1 };
 
-	pub fn mat4(self: *const @This(), z: f32) Mat4 {
+	pub fn mat4Translate(self: *const @This(), z: f32) Mat4 {
 		return Mat4.translate(self.x, self.y, z);
 	}
 
-	pub fn addWith(self: *@This(), b: *const @This()) void {
-		self.x += b.x;
-		self.y += b.y;
+	pub fn mat4Scale(self: *const @This(), z: f32) Mat4 {
+		return Mat4.scale(self.x, self.y, z);
 	}
 
-	pub fn subWith(self: *@This(), b: *const @This()) void {
-		self.x -= b.x;
-		self.y -= b.y;
+	pub fn negate(self: *@This()) void {
+		self.x = -self.x;
+		self.y = -self.y;
+	}
+
+	pub fn negative(self: *const @This()) @This() {
+		return .{ .x = -self.x, .y = -self.y };
+	}
+
+	pub fn addScalar(self: *const @This(), c: f32) @This() {
+		return .{ .x = self.x + c, .y = self.y + c };
+	}
+
+	pub fn addWithScalar(self: *@This(), c: f32) void {
+		self.x += c;
+		self.y += c;
+	}
+
+	pub fn add(a: *const @This(), b: *const @This()) @This() {
+		return .{ .x = a.x + b.x, .y = a.y + b.y };
+	}
+
+	pub fn addWith(a: *@This(), b: *const @This()) void {
+		a.x += b.x;
+		a.y += b.y;
+	}
+
+	pub fn sub(a: *const @This(), b: *const @This()) @This() {
+		return .{ .x = a.x - b.x, .y = a.y - b.y };
+	}
+
+	pub fn subWith(a: *@This(), b: *const @This()) void {
+		a.x -= b.x;
+		a.y -= b.y;
+	}
+
+	pub fn mulScalar(self: *const @This(), c: f32) @This() {
+		return .{ .x = self.x * c, .y = self.y * c };
+	}
+
+	pub fn mulWithScalar(a: *@This(), c: f32) void {
+		a.x *= c;
+		a.y *= c;
 	}
 
 	pub fn len2(self: *const @This()) f32 {

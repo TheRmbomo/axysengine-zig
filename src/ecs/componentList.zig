@@ -95,6 +95,13 @@ pub fn ComponentList(comptime Component: type) type {
 			return &self.data.items[row_index];
 		}
 
+		pub inline fn getSlice(self: Self, row_index: u32) []u8 {
+			if (row_index >= self.data.items.len) {
+				@panic("ComponentList(" ++ @typeName(Component) ++ ").get: Out of bounds: ");
+			}
+			return &self.data.items[row_index];
+		}
+
 		pub fn set(self: *Self, row_index: u32, component: Component) !void {
 			if (self.data.items.len <= row_index)
 				try self.data.appendNTimes(undefined, self.data.items.len + 1 - row_index);

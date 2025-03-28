@@ -10,6 +10,10 @@ pub const Vec2 = struct {
 	pub const _y = Vec2{ .x = 0, .y = 1 };
 	pub const one = Vec2{ .x = 1, .y = 1 };
 
+	pub fn vec4(self: *const @This(), z: f32, w: f32) Vec4 {
+		return Vec4{ .x = self.x, .y = self.y, .z = z, .w = w };
+	}
+
 	pub fn mat4Translate(self: *const @This(), z: f32) Mat4 {
 		return Mat4.translate(self.x, self.y, z);
 	}
@@ -18,13 +22,26 @@ pub const Vec2 = struct {
 		return Mat4.scale(self.x, self.y, z);
 	}
 
+	pub fn len2(self: *const @This()) f32 {
+		return self.x*self.x + self.y*self.y;
+	}
+
+	pub fn negative(self: *const @This()) @This() {
+		return .{ .x = -self.x, .y = -self.y };
+	}
+
 	pub fn negate(self: *@This()) void {
 		self.x = -self.x;
 		self.y = -self.y;
 	}
 
-	pub fn negative(self: *const @This()) @This() {
-		return .{ .x = -self.x, .y = -self.y };
+	pub fn inverse(self: *const @This())  @This() {
+		return .{ .x = 1/self.x, .y = 1/self.y };
+	}
+
+	pub fn invert(self: *@This()) void {
+		self.x = 1/self.x;
+		self.y = 1/self.y;
 	}
 
 	pub fn addScalar(self: *const @This(), c: f32) @This() {
@@ -63,12 +80,16 @@ pub const Vec2 = struct {
 		a.y *= c;
 	}
 
-	pub fn len2(self: *const @This()) f32 {
-		return self.x*self.x + self.y*self.y;
+	pub fn lerp(a: *const @This(), b: *const @This(), t: f32) @This() {
+		return .{
+			.x = a.x + (b.x - a.x) * t,
+			.y = a.y + (b.y - a.y) * t,
+		};
 	}
 
-	pub fn vec4(self: *const @This(), z: f32, w: f32) Vec4 {
-		return Vec4{ .x = self.x, .y = self.y, .z = z, .w = w };
+	pub fn lerpOf(self: *@This(), a: *const @This(), b: *const @This(), t: f32) void {
+		self.x = a.x + (b.x - a.x) * t;
+		self.y = a.y + (b.y - a.y) * t;
 	}
 
 	pub fn format(
@@ -98,7 +119,7 @@ pub const Vec3 = struct {
 	pub const green = _y;
 	pub const blue = _z;
 
-	pub inline fn toArray(v: *const @This()) [3]f32 { return .{ v.x, v.y, v.z }; }
+	pub inline fn toArray(v: @This()) [3]f32 { return .{ v.x, v.y, v.z }; }
 };
 
 pub const Vec4 = struct {
@@ -112,6 +133,12 @@ pub const Vec4 = struct {
 	pub const _y = Vec4{ .x = 0, .y = 1, .z = 0, .w = 0 };
 	pub const _z = Vec4{ .x = 0, .y = 1, .z = 1, .w = 0 };
 	pub const _w = Vec4{ .x = 0, .y = 1, .z = 0, .w = 1 };
+
+	pub fn vec2(v: Vec4) Vec2 { return .{ .x = v.x, .y = v.y }; }
+
+	pub fn len2(self: *const @This()) f32 {
+		return self.x*self.x + self.y*self.y + self.z*self.z + self.w*self.w;
+	}
 
 	pub fn addWith(self: *@This(), b: *const @This()) void {
 		self.x += b.x;
@@ -127,12 +154,6 @@ pub const Vec4 = struct {
 		self.w -= b.w;
 	}
 
-	pub fn len2(self: *const @This()) f32 {
-		return self.x*self.x + self.y*self.y + self.z*self.z + self.w*self.w;
-	}
-
-	pub fn vec2(v: Vec4) Vec2 { return .{ .x = v.x, .y = v.y }; }
-
 	pub inline fn field(i: usize) [:0]const u8 { return switch(i) {
 		0 => std.meta.fieldInfo(@This(), .x).name,
 		1 => std.meta.fieldInfo(@This(), .y).name,
@@ -140,4 +161,13 @@ pub const Vec4 = struct {
 		3 => std.meta.fieldInfo(@This(), .w).name,
 		else => unreachable,
 	}; }
+
+	pub fn format(
+        self: @This(),
+        comptime _: []const u8,
+        _: std.fmt.FormatOptions,
+        writer: anytype,
+    ) !void {
+        _ = try writer.print("Vec4{{{d:.2}, {d:.2}, {d:.2}, {d:.2}}}", .{self.x, self.y, self.z, self.w});
+    }
 };

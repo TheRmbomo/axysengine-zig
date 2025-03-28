@@ -1,6 +1,8 @@
 const std = @import("std");
+const gl = @import("gl");
 
 const expectApproxEqAbsDeep = @import("../testing/expectApproxEqAbsDeep.zig").expectApproxEqAbsDeep;
+const Vec2 = @import("vec.zig").Vec2;
 const Vec4 = @import("vec.zig").Vec4;
 
 const eps = std.math.floatEps(f32);
@@ -25,28 +27,28 @@ pub const Mat4 = struct {
 		.{0, 0, 0, 0}
 	} };
 
-	pub const identity = Mat4{ .data = .{
+	pub const identity = @This(){ .data = .{
 		.{1, 0, 0, 0},
 		.{0, 1, 0, 0},
 		.{0, 0, 1, 0},
 		.{0, 0, 0, 1}
 	} };
 
-	pub fn translate(x: f32, y: f32, z: f32) Mat4 { return .{ .data = .{
+	pub fn translate(x: f32, y: f32, z: f32) @This() { return .{ .data = .{
 		.{1, 0, 0, 0},
 		.{0, 1, 0, 0},
 		.{0, 0, 1, 0},
 		.{x, y, z, 1},
 	} }; }
 
-	pub fn scale(x: f32, y: f32, z: f32) Mat4 { return .{ .data = .{
+	pub fn scale(x: f32, y: f32, z: f32) @This() { return .{ .data = .{
 		.{x, 0, 0, 0},
 		.{0, y, 0, 0},
 		.{0, 0, z, 0},
 		.{0, 0, 0, 1},
 	} }; }
 
-	pub fn orthographic(left: f32, right: f32, bottom: f32, top: f32) Mat4 {
+	pub fn orthographic(left: f32, right: f32, bottom: f32, top: f32) @This() {
 		const rml = 1/(right-left);
 		const tmb = 1/(top-bottom);
 
@@ -58,11 +60,11 @@ pub const Mat4 = struct {
 		} };
 	}
 
-	pub fn orthographicSymmetric(width: f32, height: f32) Mat4 {
+	pub fn orthographicSymmetric(width: f32, height: f32) @This() {
 		return Mat4.scale(1/width, 1/height, 1);
 	}
 
-	pub fn determinant(matrix: *const Mat4) f32 {
+	pub fn determinant(matrix: *const @This()) f32 {
 		const m = &matrix.data;
 
 		return (
@@ -106,7 +108,13 @@ pub const Mat4 = struct {
 		try std.testing.expectEqual(m.determinant(), 1602);
 	}
 
-	pub fn inverseOf(m1_matrix: *Mat4, m2_matrix: *const Mat4) void {
+	pub fn inverse(self: *const @This()) @This() {
+		var mat = @This().identity;
+		mat.inverseOf(self);
+		return mat;
+	}
+
+	pub fn inverseOf(m1_matrix: *@This(), m2_matrix: *const @This()) void {
 		const det = m2_matrix.determinant();
 		if (std.math.approxEqAbs(f32, det, 0, eps)) {
 			m1_matrix.* = .zero;
@@ -184,7 +192,7 @@ pub const Mat4 = struct {
 		}, m.data, eps);
 	}
 
-	pub fn mul4x1With(m: *const Mat4, v: *Vec4) void {
+	pub fn mul4x1With(m: *const @This(), v: *Vec4) void {
 		const t = v.*;
 		v.* = undefined;
 		inline for (0..4) |col| inline for (0..4) |row| {
@@ -205,7 +213,7 @@ pub const Mat4 = struct {
 		try expectApproxEqAbsDeep([4]f32{10, 2, 5, 2}, v.data, eps);
 	}
 
-	pub fn mulWithScalar(matrix: *Mat4, c: f32) void {
+	pub fn mulWithScalar(matrix: *@This(), c: f32) void {
 		inline for (0..4) |col| inline for (0..4) |row| {
 			matrix.data[col][row] *= c;
 		};
@@ -227,7 +235,7 @@ pub const Mat4 = struct {
 		}, m.data, eps);
 	}
 
-	pub fn mul(a: *const Mat4, b: *const Mat4) Mat4 {
+	pub fn mul(a: *const @This(), b: *const @This()) @This() {
 		var result = Mat4.zero;
 		inline for (0..4) |col| inline for (0..4) |row| inline for (0..4) |i| {
 			result.data[col][row] += a.data[i][row]*b.data[col][i];
@@ -256,7 +264,7 @@ pub const Mat4 = struct {
 		}, m1.mul(&m2).data, eps);
 	}
 
-	pub fn mulOf(a: *Mat4, b: *const Mat4, c: *const Mat4) void {
+	pub fn mulOf(a: *@This(), b: *const @This(), c: *const @This()) void {
 		a.* = undefined;
 		inline for (0..4) |col| inline for (0..4) |row| inline for (0..4) |i| {
 			a.data[col][row] += b.data[i][row]*c.data[col][i];
@@ -286,7 +294,7 @@ pub const Mat4 = struct {
 		}, m.data, eps);
 	}
 
-	pub fn mulWith(a: *Mat4, b: *const Mat4) void {
+	pub fn mulWith(a: *@This(), b: *const @This()) void {
 		const t = a.data;
 		a.* = undefined;
 		inline for (0..4) |col| inline for (0..4) |row| inline for (0..4) |i| {
@@ -315,6 +323,10 @@ pub const Mat4 = struct {
 			.{0,0,2,0},
 			.{2,3,1,6},
 		}, m1.data, eps);
+	}
+
+	pub fn load(self: *const @This(), location: ?u32) void {
+		gl.uniformMatrix4fv(location, false, &[_][4][4]f32{self.data});
 	}
 
 	pub fn format(

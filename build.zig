@@ -2,49 +2,47 @@ const std = @import("std");
 const sdl = @import("sdl");
 
 pub fn build(b: *std.Build) void {
-	const target = b.standardTargetOptions(.{});
-	const optimize = b.standardOptimizeOption(.{});
+    const target = b.standardTargetOptions(.{});
+    const optimize = b.standardOptimizeOption(.{});
+    const exe_mod = b.createModule(.{
+        .root_source_file = b.path("src/main.zig"),
+        .target = target,
+        .optimize = optimize,
+    });
+    const exe = b.addExecutable(.{
+        .name = "axys_engine",
+        .root_module = exe_mod,
+    });
+    b.installArtifact(exe);
 
-	const exe_mod = b.createModule(.{
-		.root_source_file = b.path("src/main.zig"),
-		.target = target,
-		.optimize = optimize,
-	});
+    const sdk = sdl.init(b, .{});
+    sdk.link(exe, .dynamic, sdl.Library.SDL2);
+    exe.root_module.addImport("sdl2", sdk.getWrapperModule());
 
-	const exe = b.addExecutable(.{.name = "test-axys", .root_module = exe_mod});
-	b.installArtifact(exe);
+    const zgl = b.dependency("zgl", .{.target = target, .optimize = optimize}).module("zgl");
+    exe.root_module.addImport("gl", zgl);
 
-	const sdk = sdl.init(b, .{});
-	sdk.link(exe, .dynamic, sdl.Library.SDL2);
-	exe.root_module.addImport("sdl2", sdk.getWrapperModule());
+    const run_cmd = b.addRunArtifact(exe);
+    run_cmd.step.dependOn(b.getInstallStep());
+    if (b.args) |args| {
+        run_cmd.addArgs(args);
+    }
 
-	const zgl = b.dependency("zgl", .{.target = target, .optimize = optimize}).module("zgl");
-	exe.root_module.addImport("gl", zgl);
+    const run_step = b.step("run", "Run the app");
+    run_step.dependOn(&run_cmd.step);
 
-	// const glm = b.dependency("ziglm", .{.target = target, .optimize = optimize}).module("ziglm");
-	// exe.root_module.addImport("glm", glm);
+    const exe_unit_tests = b.addTest(.{
+        .root_module = exe_mod,
+    });
 
-	const run_cmd = b.addRunArtifact(exe);
-	run_cmd.step.dependOn(b.getInstallStep());
+    const run_exe_unit_tests = b.addRunArtifact(exe_unit_tests);
+    const test_step = b.step("test", "Run unit tests");
+    test_step.dependOn(&run_exe_unit_tests.step);
 
-	if (b.args) |args| { run_cmd.addArgs(args); }
-
-	const run_step = b.step("run", "Run the app");
-	run_step.dependOn(&run_cmd.step);
-
-	const exe_unit_tests = b.addTest(.{.root_module = exe_mod});
-
-	const run_exe_unit_tests = b.addRunArtifact(exe_unit_tests);
-	const test_step = b.step("test", "Run unit tests");
-	test_step.dependOn(&run_exe_unit_tests.step);
-
-	const lldb = b.addSystemCommand(&.{
-	       "lldb",
-	       // add lldb flags before --
-	       "--",
-	   });
-	lldb.addArtifactArg(exe_unit_tests);
-
-	const debug_step = b.step("debug", "Debug unit tests");
-	debug_step.dependOn(&lldb.step);
+    const exe_check = b.addExecutable(.{
+        .name = "axys_engine",
+        .root_module = exe_mod,
+    });
+    const check = b.step("check", "Check if app compiles");
+    check.dependOn(&exe_check.step);
 }

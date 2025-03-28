@@ -4,245 +4,279 @@ const gl = @import("gl");
 const sdl = @import("sdl2");
 
 const App = @import("app.zig").App;
-const Camera = @import("app.zig").Camera;
+const Camera = @import("app.zig").OrthoCamera;
 const Window = @import("app.zig").Window;
-const Entity = @import("ecs/entity.zig").Entity;
 const world = @import("ecs/world.zig");
 const EntityID = @import("ecs/world.zig").EntityID;
 const Geometry = @import("gl/geometry.zig").Geometry;
 const glm = @import("glm/index.zig");
 
+const springs = @import("springs.zig");
+
 pub const Shader = struct {
-	program: gl.Program,
-	locations: []const ?u32,
+    program: gl.Program,
+    locations: []const ?u32,
 };
 
 const TransformQuery = struct{
-	id: EntityID,
-	translate: *glm.Vec2,
-	scale: *glm.Vec2,
-	transform: *glm.Mat4,
-	update_transform: *bool,
+    translate: *const glm.Vec2,
+    scale: *const glm.Vec2,
+    local_translate: ?*const glm.Vec2,
+    transform: *glm.Mat4,
+    inverse_transform: *glm.Mat4,
+    update_transform: void,
+};
+
+pub const Depth = packed struct(u32) {
+    depth: u24,
+    layer: u8,
 };
 
 pub fn updateTransforms(app: *App) !void {
-	var query_list = try app.world.query(TransformQuery, null);
-	defer query_list.deinit();
+    var query_list = try app.world.queryIds(TransformQuery, null);
+    defer query_list.deinit();
 
-	for (query_list.items) |data| if (data.update_transform.*) {
-		const transform: *glm.Mat4 = data.transform;
-		data.update_transform.* = false;
-		transform.* = .identity;
-		transform.mulWith(&data.translate.mat4Translate(0));
-		transform.mulWith(&data.scale.mat4Scale(1));
+    for (query_list.items) |id| {
+        const item = app.world.matchComponents(id, TransformQuery) orelse continue;
 
-		if (app.world.getComponent(data.id, glm.Vec2, "local_translate")) |local_translate| {
-			transform.mulWith(&local_translate.mat4Translate(0));
-		}
-	};
+        item.transform.* = item.translate.mat4Translate(0);
+        item.transform.mulWith(&item.scale.mat4Scale(1));
+
+        if (item.local_translate) |local_translate| {
+            item.transform.mulWith(&local_translate.mat4Translate(0));
+        }
+
+        item.inverse_transform.inverseOf(item.transform);
+        try app.world.unsetFlag(id, "update_transform");
+    }
 }
 
-pub const SpringRestBehavior = enum{
-	remain,
-	delete,
+const UpdateCameraQuery = struct{
+    update_projection: void,
+    transform: *glm.Mat4,
+    projection_scale: *glm.Vec2,
+    view_projection_matrix: *glm.Mat4,
+    inverse_view_projection_matrix: *glm.Mat4,
 };
-
-const spring_constant: f32 = 16;
-const spring_damping: f32 = 2*@sqrt(spring_constant);
-
-pub const Spring = struct{
-	spring_target: EntityID,
-	rest_behavior: SpringRestBehavior = .delete,
-	field: []const u8,
-	velocity: glm.Vec2 = .zero,
-};
-
-pub fn updateSprings(app: *App, dt: u64) !void {
-	const dt_s = @as(f32, @floatFromInt(dt))/std.time.ns_per_s;
-
-	var query_list = try app.world.query(struct{
-		id: EntityID,
-		spring_target: *EntityID,
-		rest_behavior: *SpringRestBehavior,
-		field: *[]const u8,
-		velocity: *glm.Vec2,
-	}, null);
-	defer query_list.deinit();
-
-	for (query_list.items) |spring| {
-		if (app.world.getComponent(spring.spring_target.*, glm.Vec2, spring.field.*)) |component| {
-			var x = component.sub(&.zero);
-			x.negate();
-			x.mulWithScalar(spring_constant);
-
-			var damping = spring.velocity.*;
-			damping.negate();
-			damping.mulWithScalar(spring_damping);
-
-			x.addWith(&damping);
-
-			var acceleration = x;
-			acceleration.mulWithScalar(dt_s);
-			spring.velocity.addWith(&acceleration);
-
-			var velocity = spring.velocity.*;
-			velocity.mulWithScalar(dt_s);
-			component.addWith(&velocity);
-			
-			if (app.world.getComponent(spring.spring_target.*, bool, "update_transform")) |ut| {
-				ut.* = true;
-			}
-
-			const eps = std.math.floatEps(f32);
-			if (
-				spring.rest_behavior.* == .delete
-				and spring.velocity.len2() <= 8 * eps
-				and component.len2() <= 8 * eps
-			) {
-				_ = app.world.remove(spring.id);
-			}
-		} else {
-			_ = app.world.remove(spring.id);
-		}
-	}
-}
 
 pub fn updateCamera(app: *App) !void {
-	var query_list = try app.world.query(struct{
-		update_projection: *bool,
-		transform: *glm.Mat4,
-		projection_matrix: *glm.Mat4,
-		view_projection_matrix: *glm.Mat4,
-		inverse_view_projection_matrix: *glm.Mat4,
-	}, null);
-	defer query_list.deinit();
+    var query_list = try app.world.queryIds(UpdateCameraQuery, null);
+    defer query_list.deinit();
 
-	for (query_list.items) |camera| {
-		camera.update_projection.* = false;
-		camera.view_projection_matrix.mulOf(camera.projection_matrix, camera.transform);
-		camera.inverse_view_projection_matrix.inverseOf(camera.view_projection_matrix);
-	}
+    for (query_list.items) |id| {
+        const camera = app.world.matchComponents(id, UpdateCameraQuery) orelse continue;
+
+        // const far: f32 = @floatFromInt(std.math.maxInt(u32));
+        // const near: f32 = -1;
+        // const far: f32 = 1;
+        // const near: f32 = @floatFromInt(-std.math.maxInt(u16));
+
+        // const far: f32 = 1;
+        // const near: f32 = -1;
+        // const fmn = 1/(far-near);
+
+        // const projection_matrix = glm.Mat4{ .data = .{
+        // .{ camera.projection_scale.x, 0, 0, 0 },
+        // .{ 0, camera.projection_scale.y, 0, 0 },
+        // .{ 0, 0, -2 * fmn, 0 },
+        // .{ 0, 0, -(far + near) * fmn, 1 },
+        // } };
+
+        var projection_matrix = camera.projection_scale.mat4Scale(1);
+
+        camera.view_projection_matrix.mulOf(
+            &projection_matrix,
+            camera.transform
+        );
+
+        camera.inverse_view_projection_matrix.inverseOf(camera.view_projection_matrix);
+
+        try app.world.unsetFlag(id, "update_projection");
+    }
 }
 
+pub const RenderQuery = struct {
+    id: EntityID,
+    geometry: *Geometry,
+    primitive_type: *gl.PrimitiveType,
+    shader: *Shader,
+
+    camera: *EntityID,
+    transform: *glm.Mat4,
+    color: *glm.Vec3,
+};
+
 pub fn render(app: *App) !void {
-	gl.clear(.{ .color = true, .depth = true });
+    gl.clear(.{ .color = true, .depth = true });
 
-	var query_list = try app.world.query(struct {
-		geometry: *Geometry,
-		primitive_type: *gl.PrimitiveType,
-		shader: *Shader,
+    const find_list = try app.world.queryIds(RenderQuery, null);
+    defer find_list.deinit();
 
-		camera: *EntityID,
-		transform: *glm.Mat4,
-		color: *glm.Vec3,
-	}, null);
-	defer query_list.deinit();
+    gl.binding.depthRange(0.0, 0.499);
+    try renderCamera(app, app.screen_camera, find_list);
+    gl.binding.depthRange(0.5, 1.0);
+    try renderCamera(app, app.world_camera, find_list);
+}
 
-	for (query_list.items) |data| {
-		if (data.shader.locations.len < 2) { continue; }
+fn renderCamera(app: *App, camera_id: EntityID, find_list: std.ArrayList(u64)) !void {
+    var i: f32 = 0;
 
-		if (app.world.matchComponents(data.camera.*, struct{
-			view_projection_matrix: *glm.Mat4,
-		})) |camera| {
-			gl.useProgram(data.shader.program);
-			gl.uniformMatrix4fv(data.shader.locations[0], false, &[_][4][4]f32{
-				camera.view_projection_matrix.mul(data.transform).data
-			});
-			gl.uniform3fv(data.shader.locations[1], &[_][3]f32{ data.color.toArray() });
-			gl.bindVertexArray(data.geometry.vao);
-			gl.drawArrays(data.primitive_type.*, 0, data.geometry.vertices);
-		}
-	}
+    for (find_list.items) |id| {
+        defer i += 10 * std.math.floatEps(f32);
+
+        const item = app.world.matchComponents(id, RenderQuery) orelse continue;
+        if (item.camera.* != camera_id) continue;
+        if (item.shader.locations.len < 2) { continue; }
+
+        const camera = app.world.matchComponents(item.camera.*, struct{
+            view_projection_matrix: *glm.Mat4,
+        }) orelse continue;
+
+        gl.useProgram(item.shader.program);
+
+        const transform = item.transform.mul(&glm.Mat4.translate(0, 0, i));
+
+        camera.view_projection_matrix.mul(&transform).load(item.shader.locations[0]);
+        gl.uniform3fv(item.shader.locations[1], &[_][3]f32{ item.color.toArray() });
+        gl.bindVertexArray(item.geometry.vao);
+        gl.drawArrays(item.primitive_type.*, 0, item.geometry.vertices);
+    }
 }
 
 pub fn swapWindow(app: *App) !void {
-	sdl.gl.swapWindow(app.window.first.?.data.get(.window).*);
+    sdl.gl.swapWindow(app.window.sdl_id);
 }
 
 const CollideQuery = struct{
-	id: EntityID,
-	translate: *glm.Vec2,
-	collides: *bool,
-	collision_local_radius_sq: *f32,
+    transform: *glm.Mat4,
+    inverse_transform: *glm.Mat4,
+    collides: void,
+    collision_local_radius_sq: *f32,
+    camera: *EntityID,
 };
 
-pub const HoverQuery = struct{
-	id: EntityID,
-	hovered: void,
+pub const HoveredQuery = struct{
+    id: EntityID,
+    hovered: void,
 };
 
 pub const HeldQuery = struct{
-	id: EntityID,
-	held: void,
+    id: EntityID,
+    held: void,
 };
 
 pub fn findIntersections(app: *App) !void {
-	if (app.world.querySingle(HeldQuery, null) != null) return;
+    if (app.world.querySingle(HeldQuery, null) != null) return;
 
-	const world_point = app.screenToWorld(app.mouse);
+    var point = glm.Vec4.zero;
 
-	var query_list = try app.world.query(CollideQuery, HoverQuery);
-	defer query_list.deinit();
+    const find_list = try app.world.queryIds(CollideQuery, null);
+    defer find_list.deinit();
 
-	for (query_list.items) |data| {
-		if (!data.collides.*) continue;
+    var intersection_id: ?EntityID = null;
+    const cameras = [_]EntityID{app.screen_camera, app.world_camera};
+    for (cameras) |camera| {
+        if (findCameraIntersections(app, camera, find_list)) |id| {
+            intersection_id = id;
+            try app.world.setFlag(id, "hovered");
+            break;
+        }
+    }
 
-		var point = world_point;
-		point.subWith(data.translate);
-		if (point.len2() <= data.collision_local_radius_sq.*) {
-			if (app.world.getComponent(data.id, glm.Vec3, "color")) |color| {
-				color.* = .blue;
-			}
-			try app.world.setComponent(data.id, "hovered", {});
-		}
-	}
+    var hover_query_list = try app.world.queryIds(HoveredQuery, null);
+    defer hover_query_list.deinit();
 
-	var hover_query_list = try app.world.query(HoverQuery, null);
-	defer hover_query_list.deinit();
+    for (hover_query_list.items) |id| {
+        const hovered = app.world.matchComponents(id, struct{
+            transform: *glm.Mat4,
+            inverse_transform: *glm.Mat4,
+            collision_local_radius_sq: *f32,
+            camera: *EntityID,
+            color: ?*glm.Vec3,
+            held: ?void,
+        }) orelse continue;
 
-	for (hover_query_list.items) |data| {
-		if (app.world.getComponent(data.id, bool, "collides")) |collides| {
-			if (!collides.*) {
-				try app.world.removeComponent(data.id, void, "hovered");
-				continue;
-			}
-		}
+        if (id != intersection_id) {
+            if (hovered.color) |color| {
+                color.* = .blue;
+            }
+            try app.world.unsetFlag(id, "hovered");
+            continue;
+        }
 
-		if (app.world.matchComponents(data.id, struct{
-			translate: *glm.Vec2,
-			collision_local_radius_sq: *f32,
-			color: ?*glm.Vec3,
-			held: ?void,
-		})) |hovered| {
-			var point = world_point;
-			point.subWith(hovered.translate);
-			if (point.len2() > hovered.collision_local_radius_sq.*) {
-				if (hovered.color) |color| {
-					color.* = .white;
-				}
-				// removeComponent changes archetypes and makes pointers invalid. How to counter that?
-				try app.world.removeComponent(data.id, void, "hovered");
-			}
-		}
-	}
+        if (!app.world.hasFlag(id, "collides")) {
+            if (hovered.color) |color| {
+                color.* = .blue;
+            }
+            try app.world.unsetFlag(id, "hovered");
+            continue;
+        }
+
+        point = app.screenToCamera(hovered.camera.*, app.mouse).vec4(0, 1);
+        hovered.inverse_transform.mul4x1With(&point); // world to local
+
+        if (point.vec2().len2() <= hovered.collision_local_radius_sq.*) {
+            if (app.world.getComponent(id, glm.Vec3, "color")) |color| {
+                if (app.world.hasComponent(id, EntityID, "swap_id")) {
+                    color.* = .blue;
+                } else {
+                    color.* = .white;
+                }
+            }
+        } else {
+            if (hovered.color) |color| {
+                color.* = .blue;
+            }
+            try app.world.unsetFlag(id, "hovered");
+        }
+    }
+}
+
+fn findCameraIntersections(app: *App, camera_id: EntityID, find_list: std.ArrayList(u64)) ?EntityID {
+    for (find_list.items) |id| {
+        const item = app.world.matchComponents(id, CollideQuery) orelse continue;
+        if (item.camera.* != camera_id) continue;
+
+        var point = app.screenToCamera(item.camera.*, app.mouse).vec4(0, 1);
+        item.inverse_transform.mul4x1With(&point); // world to local
+
+        if (point.vec2().len2() > item.collision_local_radius_sq.*) continue;
+
+        if (app.world.getComponent(id, glm.Vec3, "color")) |color| {
+            if (app.world.hasComponent(id, EntityID, "swap_id")) {
+                color.* = .green;
+            } else {
+                color.* = .blue;
+            }
+        }
+
+        return id;
+    }
+    return null;
 }
 
 pub fn updateHeld(app: *App) !void {
-	if (app.mouse_dragging_left) {
-		var held_query_list = try app.world.query(HeldQuery, null);
-		defer held_query_list.deinit();
+    if (app.mouse_dragging_left) {
+        var held_query_list = try app.world.queryIds(HeldQuery, null);
+        defer held_query_list.deinit();
 
-		for (held_query_list.items) |held| {
-			if (app.world.matchComponents(held.id, struct{
-				update_transform: *bool,
-				translate: *glm.Vec2,
-				hold_offset: *glm.Vec2,
-			})) |held_data| {
-				var new_position = app.screenToWorld(app.mouse);
-				new_position.addWith(held_data.hold_offset);
-				held_data.translate.* = new_position;
-				held_data.update_transform.* = true;
-			}
-		}
-	}
+        for (held_query_list.items) |id| {
+            if (!app.world.hasFlag(id, "holdable")) {
+                try app.world.unsetFlag(id, "held");
+                continue;
+            }
+
+            const held_data = app.world.matchComponents(id, struct{
+                update_transform: void,
+                translate: *glm.Vec2,
+                hold_offset: *glm.Vec2,
+                camera: *EntityID,
+            }) orelse continue;
+
+            var new_position = app.screenToCamera(held_data.camera.*, app.mouse);
+            new_position.addWith(held_data.hold_offset);
+            held_data.translate.* = new_position;
+            try app.world.setFlag(id, "update_transform");
+        }
+    }
 }

@@ -3,34 +3,38 @@ const std = @import("std");
 const sdl = @import("sdl2");
 
 const World = @import("ecs/world.zig").World;
-const Entity = @import("ecs/entity.zig").Entity;
+const EntityID = @import("ecs/world.zig").EntityID;
 
 const systems = @import("systems.zig");
 
 const glm = @import("glm/index.zig");
+const gl = @import("gl");
 
 pub const Window = struct{
 	width: i32,
 	height: i32,
-	window: sdl.Window,
+	sdl_id: sdl.Window,
 };
 
-pub const Camera = struct{
+pub const OrthoCamera = struct{
 	translate: glm.Vec2 = .zero,
 	scale: glm.Vec2 = .one,
 	transform: glm.Mat4 = .identity,
-	update_transform: bool = false,
-	projection_matrix: glm.Mat4,
+	inverse_transform: glm.Mat4 = .identity,
+	update_transform: void = {},
+
+	projection_scale: glm.Vec2,
 	view_projection_matrix: glm.Mat4 = .identity,
 	inverse_view_projection_matrix: glm.Mat4 = .identity,
-	update_projection: bool = true,
+	update_projection: void = {},
+
+	// frame_buffer: gl.Framebuffer = .invalid,
+	// render_buffer: ?gl.Renderbuffer = null,
 };
 
-const WindowStack = std.SinglyLinkedList(Entity(Window));
-const CameraStack = std.SinglyLinkedList(Entity(Camera));
-
-const MouseButtonHandler = ?*const fn (app: *App, event: sdl.MouseButtonEvent) error{OutOfMemory}!void;
-const MouseMotionHandler = ?*const fn (app: *App, event: sdl.MouseMotionEvent) error{OutOfMemory}!void;
+const HandlerErrs = error{OutOfMemory, MissingComponent};
+const MouseButtonHandler = ?*const fn (app: *App, event: sdl.MouseButtonEvent) HandlerErrs!void;
+const MouseMotionHandler = ?*const fn (app: *App, event: sdl.MouseMotionEvent) HandlerErrs!void;
 
 pub const LastPressed = struct{
 	time: error{Unsupported}!std.time.Instant,
@@ -41,10 +45,13 @@ pub const App = struct {
 	running: bool = true,
 	world: World,
 
-	window: WindowStack = .{},
-	screen_camera: ?Entity(Camera) = null,
-	world_camera: ?Entity(Camera) = null,
-	// camera: CameraStack = .{},
+	window: Window,
+	screen_camera: EntityID,
+	world_camera: EntityID,
+	// frame_buffers: [2]gl.UInt = undefined,
+
+	render_allocator: std.heap.MemoryPool(IdNode),
+	render_list: std.DoublyLinkedList(u64) = .{},
 
 	mouse: glm.Vec2,
 	mouse_last_pressed_left: ?LastPressed = null,
@@ -65,26 +72,80 @@ pub const App = struct {
 	onLeftDrag: MouseMotionHandler = null,
 	onRightDrag: MouseMotionHandler = null,
 
+	pub const IdNode = std.DoublyLinkedList(u64).Node;
+
 	// fps_window: [600]f32 = undefined,
 	// fps_window_index: usize = 0,
 	
-	pub const WindowNode = WindowStack.Node;
-	pub const CameraNode = CameraStack.Node;
+	pub fn init(allocator: std.mem.Allocator, window: Window) !App {
+		const aspect = @as(f32, @floatFromInt(window.width))/@as(f32, @floatFromInt(window.height));
+		const world_height = 2.5;
+		const world_width = aspect * world_height;
 
-	pub fn init(allocator: std.mem.Allocator) !App {
-		return App{
-			.world = try World.init(allocator),
+		var app = App{
+			.world = try .init(allocator),
 			.mouse = .zero,
+			.window = window,
+			.screen_camera = undefined,
+			.world_camera = undefined,
+			.render_allocator = .init(allocator),
 		};
+
+		// const u_window_width: usize = @intCast(window.width);
+		// const u_window_height: usize = @intCast(window.height);
+	
+		// const screen_texture = gl.genTexture();
+		// gl.bindTexture(screen_texture, .@"2d");
+		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_WRAP_S, gl.binding.REPEAT);
+		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_WRAP_T, gl.binding.REPEAT);
+		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_MIN_FILTER, gl.binding.LINEAR);
+		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_MAG_FILTER, gl.binding.LINEAR);
+		// gl.textureImage2D(.@"2d", 0, .rgb, u_window_width, u_window_height, .rgb, .unsigned_byte, null);
+		//
+		// const screen_render_buffer = gl.genRenderbuffer();
+		// gl.bindRenderbuffer(screen_render_buffer, .buffer);
+		// gl.renderbufferStorage(
+		// screen_render_buffer, .buffer, .depth_stencil, u_window_width, u_window_height
+		// );
+		//
+		// const screen_frame_buffer = gl.genFramebuffer();
+		// gl.bindFramebuffer(screen_frame_buffer, .buffer);
+		// gl.framebufferTexture2D(screen_frame_buffer, .buffer, .color0, .@"2d", screen_texture, 0);
+		// gl.framebufferRenderbuffer(
+		// screen_frame_buffer, .buffer, .depth_stencil, .buffer, screen_render_buffer
+		// );
+		//
+		// std.debug.assert(gl.checkFramebufferStatus(.buffer) == .complete);
+
+		// app.frame_buffers = .{0, @intFromEnum(screen_frame_buffer)};
+
+		app.screen_camera = try app.world.newEntity(OrthoCamera{
+			.translate = .{
+				.x = -@as(f32, @floatFromInt(window.width)) / 2,
+				.y = @as(f32, @floatFromInt(window.height)) / 2,
+			},
+			.scale = .{ .x = 1, .y = -1 },
+			.projection_scale = (glm.Vec2{
+				.x = @as(f32, @floatFromInt(window.width)) / 2,
+				.y = @as(f32, @floatFromInt(window.height)) / 2,
+			}).inverse(),
+
+			// .frame_buffer = screen_frame_buffer,
+		});
+
+		app.world_camera = try app.world.newEntity(OrthoCamera{
+			.projection_scale = glm.Vec2{ .x = 1.0/world_width, .y = 1.0/world_height },
+		});
+
+		return app;
 	}
 
 	pub fn deinit(self: *App) void {
 		self.world.deinit();
+		self.render_allocator.deinit();
 	}
 
-	pub fn update(app: *App, dt: u64) void {
-		_ = dt;
-
+	pub fn update(app: *App, _: u64) void {
 		// const f_dt: f32 = @floatFromInt(dt);
 		// app.fps_window[app.fps_window_index] = 1e9 / f_dt;
 		// app.fps_window_index = (app.fps_window_index + 1) % app.fps_window.len;
@@ -93,7 +154,7 @@ pub const App = struct {
 		// for (app.fps_window) |frames| { sum += frames; }
 		// std.debug.print("{d}\n", .{sum/app.fps_window.len});
 
-		app.pollEvents() catch {};
+		app.pollEvents() catch unreachable;
 	}
 
 	fn pollEvents(app: *App) !void {
@@ -107,9 +168,16 @@ pub const App = struct {
 				}
 
 				if (key.keycode == sdl.Keycode.d) {
-					var hover_query_list = try app.world.query(systems.HoverQuery, null);
+					var hover_query_list = try app.world.queryIds(systems.HoveredQuery, null);
 					defer hover_query_list.deinit();
-					for (hover_query_list.items) |data| _ = app.world.remove(data.id);
+					for (hover_query_list.items) |id| {
+						if (app.world.getComponent(id, *App.IdNode, "render_node")) |render_node| {
+							app.render_list.remove(render_node.*);
+							app.render_allocator.destroy(render_node.*);
+						}
+
+						_ = app.world.remove(id);
+					}
 				}
 			},
 			.key_up => |_| {
@@ -247,18 +315,14 @@ pub const App = struct {
 		};
 	}
 
-	pub fn screenToWorld(app: *const App, screen_point: glm.Vec2) glm.Vec2 {
-		const window: Entity(Window) = app.window.first.?.data;
-		const f_w: f32 = @floatFromInt(window.get(.width).*);
-		const f_h: f32 = @floatFromInt(window.get(.height).*);
-
+	pub fn screenToCamera(app: *App, camera: EntityID, screen_point: glm.Vec2) glm.Vec2 {
 		var point4 = glm.Vec4{
-			.x = 2 * screen_point.x / f_w - 1,
-			.y = 1 - 2 * screen_point.y / f_h,
+			.x = 2 * screen_point.x / @as(f32, @floatFromInt(app.window.width)) - 1,
+			.y = 1 - 2 * screen_point.y / @as(f32, @floatFromInt(app.window.height)),
 			.z = 0, .w = 1,
 		};
 
-		app.world_camera.?.get(.inverse_view_projection_matrix).mul4x1With(&point4);
+		app.world.getComponent(camera, glm.Mat4, "inverse_view_projection_matrix").?.mul4x1With(&point4);
 		return point4.vec2();
 	}
 };

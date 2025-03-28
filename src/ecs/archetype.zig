@@ -38,7 +38,7 @@ pub const Archetype = struct {
 	) = .{},
 	entity_ids: std.ArrayListUnmanaged(EntityID) = .{},
 
-	pub fn new(self: *Archetype, allocator: Allocator, entity: EntityID) !u32 {
+	pub fn new(self: *Archetype, allocator: Allocator, entity: EntityID) error{OutOfMemory}!u32 {
 		const new_row = self.entity_ids.items.len;
 		try self.entity_ids.append(allocator, entity);
 		return @as(u32, @intCast(new_row));
@@ -49,7 +49,6 @@ pub const Archetype = struct {
 	}
 
 	pub fn contains(self: Archetype, comptime Component: type, name: []const u8) bool {
-		// return self.component_lists.contains(name ++ "_" ++ @typeName(Component));
 		return self.component_lists.contains(.{
 			.name = name,
 			.type_name = @typeName(Component),
@@ -63,7 +62,6 @@ pub const Archetype = struct {
 			.name = name,
 			.type_name = @typeName(Component),
 		})) |list| {
-		// if (self.component_lists.get(name ++ "_" ++ @typeName(Component))) |list| {
 			return IComponentList.cast(list.ptr, Component);
 		}
 		return null;
@@ -71,7 +69,6 @@ pub const Archetype = struct {
 
 	pub fn set(self: *Archetype, row_index: u32, name: []const u8, component: anytype) !void {
 		const Component = @TypeOf(component);
-		// const component_list_interface = self.component_lists.get(name ++ "_" ++ @typeName(Component)).?;
 		const component_list_interface = self.component_lists.get(.{
 			.name = name,
 			.type_name = @typeName(Component),
@@ -84,7 +81,6 @@ pub const Archetype = struct {
 		self: *Archetype, allocator: std.mem.Allocator,
 		comptime Component: type, name: []const u8, component: anytype
 	) !void {
-		// try self.component_lists.put(allocator, name ++ "_" ++ @typeName(Component), component);
 		try self.component_lists.put(allocator, .{
 			.name = name,
 			.type_name = @typeName(Component),
@@ -94,7 +90,6 @@ pub const Archetype = struct {
 	pub fn removeColumn(
 		self: *Archetype, comptime Component: type, name: []const u8
 	) bool {
-		// return self.component_lists.swapRemove(name ++ "_" ++ @typeName(Component));
 		return self.component_lists.swapRemove(.{
 			.name = name,
 			.type_name = @typeName(Component)
@@ -115,17 +110,14 @@ pub const Archetype = struct {
 		var column_iter = src_archetype.component_lists.iterator();
 		while (column_iter.next()) |col_entry| {
 			const column_key = col_entry.key_ptr.*;
-			// if (std.mem.eql(u8, column_name, except_column_name ++ "_" ++ @typeName(ExceptColumnType)))
 			if (std.meta.eql(column_key, .{
 				.name = except_column_name,
 				.type_name = @typeName(ExceptColumnType),
 			}))
 				continue;
+
 			var list: IComponentList = undefined;
-			try col_entry.value_ptr.cloneType(
-				col_entry.value_ptr, allocator, &list,
-				// &self.entity_ids.items.len
-			);
+			try col_entry.value_ptr.cloneType(col_entry.value_ptr, allocator, &list);
 			try self.component_lists.put(allocator, col_entry.key_ptr.*, list);
 		}
 	}
@@ -138,7 +130,6 @@ pub const Archetype = struct {
 		var column_iter = src_archetype.component_lists.iterator();
 		while (column_iter.next()) |col_entry| {
 			const column_key = col_entry.key_ptr.*;
-			// if (std.mem.eql(u8, column_name, except_column_name ++ "_" ++ @typeName(ExceptColumnType)))
 			if (std.meta.eql(column_key, .{
 				.name = except_column_name,
 				.type_name = @typeName(ExceptColumnType),

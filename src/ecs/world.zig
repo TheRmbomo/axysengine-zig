@@ -5,7 +5,6 @@ const gl = @import("gl");
 const Archetype = @import("archetype.zig").Archetype;
 const IComponentList = @import("componentList.zig").IComponentList;
 const ComponentList = @import("componentList.zig").ComponentList;
-const Entity = @import("entity.zig").Entity;
 
 const Allocator = std.mem.Allocator;
 
@@ -125,14 +124,12 @@ pub const World = struct {
 					.void => @field(item, field.name) = {},
 					.id => @field(item, field.name) = entity_id,
 					.pointer => |Component| {
-						// @compileLog(@typeName(field.type), @typeName(Component));
 						const component_list = archetype.get(Component, field.name).?;
 						const ptr = world.entities.get(entity_id).?;
-						// switch (@typeInfo(field.type).pointer)
 						@field(item, field.name) = component_list.get(ptr.row_index);
 					},
 					.optional_void => {
-						if (archetype.get(void, field.name)) @field(item, field.name) = {}
+						if (archetype.get(void, field.name)) |_| @field(item, field.name) = {}
 						else @field(item, field.name) = null;
 					},
 					.optional_ptr => |Component| {
@@ -143,6 +140,67 @@ pub const World = struct {
 					},
 				};
 				try query_list.append(item);
+			}
+		}
+
+		return query_list;
+	}
+
+	pub const ArchetypeList = struct{
+		pub const List = std.SinglyLinkedList(*Archetype);
+		pub const Node = List.Node;
+
+		list: List,
+
+		pub fn deinit(self: *@This(), allocator: Allocator) void {
+			var node = self.list.first orelse return;
+			while (true) {
+				allocator.destroy(node);
+				node = node.next orelse return;
+			}
+		}
+	};
+	
+	pub fn queryIds(
+		world: *World,
+		comptime Query: type,
+		comptime exclude: ?type,
+	) error{OutOfMemory}!std.ArrayList(u64) {
+		comptime std.debug.assert(@typeInfo(Query) == .@"struct");
+		const fields = @typeInfo(Query).@"struct".fields;
+		comptime std.debug.assert(fields.len > 0);
+
+		var query_list = std.ArrayList(u64).init(world.allocator);
+
+		var iter = world.archetypes.iterator();
+		each_archetype: while (iter.next()) |archetype_entry| {
+			const archetype: *Archetype = archetype_entry.value_ptr;
+
+			inline for (fields) |field| switch (queryFieldType(field)) {
+				.void => if (!archetype.contains(void, field.name)) continue :each_archetype,
+				.pointer => |Component| if (!archetype.contains(Component, field.name)) {
+					continue :each_archetype;
+				},
+				else => continue,
+			};
+
+			if (exclude) |Exclude| {
+				const exclude_fields = std.meta.fields(Exclude);
+				var match_exclude = exclude_fields.len > 0;
+				inline for (exclude_fields) |field| switch (queryFieldType(field)) {
+					.void => if (!archetype.contains(void, field.name)) {
+						match_exclude = false;
+					},
+					.pointer => |Component| if (!archetype.contains(Component, field.name)) {
+						match_exclude = false;
+					},
+					else => continue,
+				};
+				if (match_exclude) continue :each_archetype;
+			}
+
+			for (archetype.entity_ids.items) |entity_id| {
+				try query_list.append(entity_id);
 			}
 		}
 
@@ -196,7 +254,7 @@ pub const World = struct {
 						@field(item, field.name) = component_list.get(ptr.row_index);
 					},
 					.optional_void => {
-						if (archetype.get(void, field.name)) @field(item, field.name) = {}
+						if (archetype.get(void, field.name)) |_| @field(item, field.name) = {}
 						else @field(item, field.name) = null;
 					},
 					.optional_ptr => |Component| {
@@ -213,9 +271,275 @@ pub const World = struct {
 		return null;
 	}
 
+	pub fn queryWhere(
+		world: *World,
+		comptime Query: type,
+		where: anytype,
+	) error{OutOfMemory}!std.ArrayList(Query) {
+		comptime std.debug.assert(@typeInfo(Query) == .@"struct");
+		const fields = @typeInfo(Query).@"struct".fields;
+		comptime std.debug.assert(fields.len > 0);
+
+		const Where = @TypeOf(where);
+
+		var query_list = std.ArrayList(Query).init(world.allocator);
+
+		var iter = world.archetypes.iterator();
+		each_archetype: while (iter.next()) |archetype_entry| {
+			const archetype: *Archetype = archetype_entry.value_ptr;
+
+			each_entity: for (archetype.entity_ids.items) |entity_id| {
+				var item: Query = undefined;
+				inline for (fields) |field| switch (queryFieldType(field)) {
+					.void => {
+						if (!archetype.contains(void, field.name)) continue :each_archetype;
+						@field(item, field.name) = {};
+					},
+					.id => @field(item, field.name) = entity_id,
+					.pointer => |Component| {
+						if (!archetype.contains(Component, field.name)) continue :each_archetype;
+
+						if (
+							@hasField(Where, field.name)
+							and @FieldType(Where, field.name) != Component
+						) @compileError(
+							"Where '" ++ field.name ++ "': " ++ @typeName(@FieldType(Where, field.name))
+							++ " does not match Query '" ++ field.name ++ "' " ++ @typeName(Component)
+						);
+
+						const component_list = archetype.get(Component, field.name).?;
+						const ptr = world.entities.get(entity_id).?;
+						const component = component_list.get(ptr.row_index);
+						if (
+							@hasField(Where, field.name)
+							and @FieldType(Where, field.name) == Component
+							and @field(where, field.name) != component.*
+						) continue :each_entity;
+						@field(item, field.name) = component;
+					},
+					.optional_void => {
+						if (archetype.get(void, field.name)) |_| {
+							if (
+								@hasField(Where, field.name)
+								and @FieldType(Where, field.name) == ?void
+								and @field(where, field.name) == null
+							) continue :each_entity;
+
+							@field(item, field.name) = {};
+						}
+						else {
+							if (
+								@hasField(Where, field.name)
+								and @FieldType(Where, field.name) == ?void
+								and @field(where, field.name) != null
+							) continue :each_entity;
+
+							@field(item, field.name) = null;
+						}
+					},
+					.optional_ptr => |Component| {
+						if (archetype.get(Component, field.name)) |component_list| {
+							const ptr = world.entities.get(entity_id).?;
+							const component = component_list.get(ptr.row_index);
+							if (
+								@hasField(Where, field.name)
+								and (
+									@FieldType(Where, field.name) == ?Component
+									and @field(where, field.name) == null
+									or @FieldType(Where, field.name) == Component
+									and @field(where, field.name) != component.*
+								)
+							) continue :each_entity;
+							@field(item, field.name) = component;
+						} else {
+							if (
+								@hasField(Where, field.name)
+								and (
+									@FieldType(Where, field.name) == Component
+									or @FieldType(Where, field.name) == ?Component
+									and @field(where, field.name) != null
+								)
+							) continue :each_entity;
+
+							@field(item, field.name) = null;
+						}
+					},
+				};
+				try query_list.append(item);
+			}
+		}
+
+		return query_list;
+	}
+
+	pub fn queryWhereOne(
+		world: *World,
+		comptime Query: type,
+		where: anytype,
+	) ?Query {
+		comptime std.debug.assert(@typeInfo(Query) == .@"struct");
+		const fields = @typeInfo(Query).@"struct".fields;
+		comptime std.debug.assert(fields.len > 0);
+
+		const Where = @TypeOf(where);
+
+		var iter = world.archetypes.iterator();
+		each_archetype: while (iter.next()) |archetype_entry| {
+			const archetype: *Archetype = archetype_entry.value_ptr;
+
+			each_entity: for (archetype.entity_ids.items) |entity_id| {
+				var item: Query = undefined;
+				inline for (fields) |field| switch (queryFieldType(field)) {
+					.void => {
+						if (!archetype.contains(void, field.name)) continue :each_archetype;
+						@field(item, field.name) = {};
+					},
+					.id => @field(item, field.name) = entity_id,
+					.pointer => |Component| {
+						if (!archetype.contains(Component, field.name)) continue :each_archetype;
+
+						if (
+							@hasField(Where, field.name)
+							and @FieldType(Where, field.name) != Component
+						) @compileError(
+							"Where '" ++ field.name ++ "': " ++ @typeName(@FieldType(Where, field.name))
+							++ " does not match Query '" ++ field.name ++ "' " ++ @typeName(Component)
+						);
+
+						const component_list = archetype.get(Component, field.name).?;
+						const ptr = world.entities.get(entity_id).?;
+						const component = component_list.get(ptr.row_index);
+						if (
+							@hasField(Where, field.name)
+							and @FieldType(Where, field.name) == Component
+						) {
+							const where_value = @field(where, field.name);
+							const type_info = @typeInfo(Component);
+							if (type_info == .pointer and type_info.pointer.size == .slice) {
+								if (!std.mem.eql(type_info.pointer.child, where_value, component.*))
+									continue :each_entity;
+							} else if (where_value != component.*)
+								continue :each_entity;
+						}
+						@field(item, field.name) = component;
+					},
+					.optional_void => {
+						if (archetype.get(void, field.name)) |_| {
+							if (
+								@hasField(Where, field.name)
+								and @FieldType(Where, field.name) == ?void
+								and @field(where, field.name) == null
+							) continue :each_entity;
+
+							@field(item, field.name) = {};
+						}
+						else {
+							if (
+								@hasField(Where, field.name)
+								and @FieldType(Where, field.name) == ?void
+								and @field(where, field.name) != null
+							) continue :each_entity;
+
+							@field(item, field.name) = null;
+						}
+					},
+					.optional_ptr => |Component| {
+						if (archetype.get(Component, field.name)) |component_list| {
+							const ptr = world.entities.get(entity_id).?;
+							const component = component_list.get(ptr.row_index);
+							if (
+								@hasField(Where, field.name)
+								and (
+									@FieldType(Where, field.name) == ?Component
+									and @field(where, field.name) == null
+									or @FieldType(Where, field.name) == Component
+									and @field(where, field.name) != component.*
+								)
+							) continue :each_entity;
+							@field(item, field.name) = component;
+						} else {
+							if (
+								@hasField(Where, field.name)
+								and (
+									@FieldType(Where, field.name) == Component
+									or @FieldType(Where, field.name) == ?Component
+									and @field(where, field.name) != null
+								)
+							) continue :each_entity;
+
+							@field(item, field.name) = null;
+						}
+					},
+				};
+				return item;
+			}
+		}
+
+		return null;
+	}
+
+	pub fn find(
+		world: *World,
+		comptime BaseQuery: type,
+		search: anytype,
+	) error{OutOfMemory}!std.ArrayList(BaseQuery) {
+		comptime std.debug.assert(@typeInfo(BaseQuery) == .@"struct");
+		const base_fields = @typeInfo(BaseQuery).@"struct".fields;
+		comptime std.debug.assert(base_fields.len > 0);
+
+		const SearchQuery = @TypeOf(search);
+		comptime std.debug.assert(@typeInfo(SearchQuery) == .@"struct");
+		const search_fields = @typeInfo(SearchQuery).@"struct".fields;
+		comptime std.debug.assert(search_fields.len > 0);
+		comptime std.debug.assert(base_fields.len >= search_fields.len);
+
+		var query_list = std.ArrayList(SearchQuery).init(world.allocator);
+
+		var iter = world.archetypes.iterator();
+		each_archetype: while (iter.next()) |archetype_entry| {
+			const archetype: *Archetype = archetype_entry.value_ptr;
+
+			each_entity: for (archetype.entity_ids.items) |entity_id| {
+				var item: SearchQuery = undefined;
+
+				inline for (base_fields) |field| {
+					if (field.type == void) {
+						if (!archetype.contains(void, field.name)) continue :each_archetype;
+						if (field.type != @FieldType(SearchQuery, field.name)) continue;
+
+						@field(item, field.name) = {};
+					}
+					else if (field.type == EntityID) {
+						@field(item, field.name) = entity_id;
+					}
+					else {
+						if (!archetype.contains(field.type, field.name)) continue :each_archetype;
+						if (field.type != @FieldType(SearchQuery, field.name)) continue;
+
+						const component_list = archetype.get(field.type, field.name).?;
+						const ptr = world.entities.get(entity_id).?;
+						const component = component_list.get(ptr.row_index);
+						if (@field(search, field.name) != component.*) continue :each_entity;
+						@field(item, field.name) = component;
+					}
+				}
+				try query_list.append(item);
+			}
+		}
+
+		return query_list;
+	}
+
 	pub inline fn archetypeByID(world: *const World, entity: EntityID) *Archetype {
 		const ptr = world.entities.get(entity).?;
 		return &world.archetypes.values()[ptr.archetype_index];
+	}
+
+	pub fn hasComponent(
+		world: *World, entity: EntityID, comptime Component: type, name: []const u8,
+	) bool {
+		const archetype = world.archetypeByID(entity);
+		return archetype.contains(Component, name);
 	}
 
 	pub fn getComponent(
@@ -237,12 +561,14 @@ pub const World = struct {
 		const archetype = world.archetypeByID(entity);
 		var item: Query = undefined;
 		inline for (queryType.@"struct".fields) |field| {
-			const field_Type = @typeInfo(field.type);
+			const field_type = @typeInfo(field.type);
 
-			if (field.type == void) {
+			if (field.type == EntityID) {
+				@field(item, field.name) = entity;
+			} else if (field.type == void) {
 				@field(item, field.name) = {};
-			} else if (field_Type == .pointer) {
-				const Component = field_Type.pointer.child;
+			} else if (field_type == .pointer) {
+				const Component = field_type.pointer.child;
 				if (Component == void) @compileError(
 					"Match field '" ++ field.name ++ "': void cannot be * or ?*"
 				);
@@ -250,11 +576,11 @@ pub const World = struct {
 				const component_list = archetype.get(Component, field.name) orelse return null;
 				const ptr = world.entities.get(entity).?;
 				@field(item, field.name) = component_list.get(ptr.row_index);
-			} else if (field_Type == .optional and @typeInfo(field_Type.optional.child) == .void) {
+			} else if (field_type == .optional and @typeInfo(field_type.optional.child) == .void) {
 				if (archetype.get(void, field.name) != null) @field(item, field.name) = {}
 				else @field(item, field.name) = null;
-			} else if (field_Type == .optional and @typeInfo(field_Type.optional.child) == .pointer) {
-				const OptionalComponent = @typeInfo(field_Type.optional.child).pointer.child;
+			} else if (field_type == .optional and @typeInfo(field_type.optional.child) == .pointer) {
+				const OptionalComponent = @typeInfo(field_type.optional.child).pointer.child;
 				if (OptionalComponent == void) @compileError(
 					"Match field '" ++ field.name ++ "': void cannot be * or ?*"
 				);
@@ -281,6 +607,7 @@ pub const World = struct {
 		const new_hash = old_archetype.newHash(.set, Component, name);
 
 		const new_archetype_entry = try world.archetypes.getOrPut(world.allocator, new_hash);
+
 		// old_archetype may become invalid after world.archetypes.getOrPut, so redefine it
 		old_archetype = world.archetypeByID(entity);
 		if (!new_archetype_entry.found_existing) {
@@ -292,8 +619,7 @@ pub const World = struct {
 
 				var list: IComponentList = undefined;
 				old_column_entry.value_ptr.cloneType(
-					old_column_entry.value_ptr, world.allocator, &list,
-					// &new_archetype.entity_ids.items.len
+					old_column_entry.value_ptr, world.allocator, &list
 				) catch |err| {
 					std.debug.assert(world.archetypes.swapRemove(new_hash));
 					return err;
@@ -304,11 +630,7 @@ pub const World = struct {
 				};
 			}
 
-			const list = IComponentList.init(
-				world.allocator,
-				// &new_archetype.entity_ids.items.len,
-				Component,
-			) catch |err| {
+			const list = IComponentList.init(world.allocator, Component) catch |err| {
 				std.debug.assert(world.archetypes.swapRemove(new_hash));
 				return err;
 			};
@@ -343,6 +665,7 @@ pub const World = struct {
 			};
 		}
 		new_archetype.entity_ids.items[new_row] = entity;
+
 		new_archetype.set(new_row, name, value) catch |err| {
 			new_archetype.undoNew();
 			return err;
@@ -363,7 +686,7 @@ pub const World = struct {
 		world: *World, entity: EntityID,
 		comptime Component: type,
 		name: []const u8,
-	) !void {
+	) error{OutOfMemory}!void {
 		var old_archetype = world.archetypeByID(entity);
 		const old_hash = old_archetype.hash;
 		const new_hash = old_archetype.newHash(.remove, Component, name);
@@ -406,23 +729,33 @@ pub const World = struct {
 		return;
 	}
 
-	pub inline fn getByEntity(
-		world: *World, comptime EntityType: type, entity: *const Entity(EntityType),
-		comptime field: std.meta.FieldEnum(EntityType),
-	) *std.meta.fieldInfo(EntityType, field).type {
-		const fieldInfo = std.meta.fieldInfo(EntityType, field);
-		return world.getComponent(entity.id, fieldInfo.type, fieldInfo.name).?;
+	pub fn hasFlag(world: *World, entity: EntityID, name: []const u8) bool {
+		return world.getComponent(entity, void, name) != null;
 	}
 
-	pub inline fn setByEntity(
-		world: *World, comptime EntityType: type, entity: *const Entity(EntityType),
-		comptime field: std.meta.FieldEnum(EntityType),
-		value: std.meta.fieldInfo(EntityType, field).type,
-	) !void {
-		try world.setComponent(entity.id, std.meta.fieldInfo(EntityType, field).name, value);
+	pub fn setFlag(world: *World, entity: EntityID, name: []const u8) !void {
+		try world.setComponent(entity, name, {});
 	}
 
-	fn new(world: *World) !u64 {
+	pub fn unsetFlag(world: *World, entity: EntityID, name: []const u8) !void {
+		try world.removeComponent(entity, void, name);
+	}
+
+	pub inline fn setComponents(world: *World, entity: EntityID, data: anytype) error{OutOfMemory}!void {
+		inline for (std.meta.fields(@TypeOf(data))) |field| {
+			try world.setComponent(entity, field.name, @field(data, field.name));
+		}
+	}
+
+	pub inline fn removeComponents(
+		world: *World, entity: EntityID, comptime Data: type
+	) error{OutOfMemory}!void {
+		inline for (std.meta.fields(Data)) |field| {
+			try world.removeComponent(entity, field.type, field.name);
+		}
+	}
+
+	fn new(world: *World) !EntityID {
 		const new_id = world.counter;
 		world.counter += 1;
 
@@ -441,6 +774,10 @@ pub const World = struct {
 		return new_id;
 	}
 
+	pub fn exists(world: *const World, entity_id: EntityID) bool {
+		return world.entities.contains(entity_id);
+	}
+
 	pub fn remove(world: *World, entity_id: EntityID) bool {
 		const archetype = world.archetypeByID(entity_id);
 		const entity_ptr = world.entities.get(entity_id).?;
@@ -450,35 +787,17 @@ pub const World = struct {
 		return world.entities.remove(entity_id);
 	}
 
-	pub fn newEntity(world: *World, entity_data: anytype) error{OutOfMemory}!Entity(@TypeOf(entity_data)) {
+	pub fn newEntity(world: *World, entity_data: anytype) error{OutOfMemory}!EntityID {
 		const EntityType = @TypeOf(entity_data);
 		std.debug.assert(@typeInfo(EntityType) == .@"struct");
 
-		const entity = Entity(EntityType){
-			.world = world,
-			.id = try world.new(),
-		};
+		const id = try world.new();
 
 		inline for (std.meta.fields(EntityType)) |field| {
-			try world.setComponent(entity.id, field.name, @field(entity_data, field.name));
+			try world.setComponent(id, field.name, @field(entity_data, field.name));
 		}
 
-		return entity;
-	}
-
-	pub inline fn getEntity(
-		world: *World, comptime EntityType: type, entity_id: EntityID,
-	) ?Entity(EntityType) {
-		const entity = Entity(EntityType){
-			.world = world,
-			.id = entity_id,
-		};
-
-		inline for (std.meta.fields(EntityType)) |field| {
-			if (!world.getComponent(entity.id, field.type, field.name)) return null;
-		}
-
-		return entity;
+		return id;
 	}
 
 	pub fn deinit(world: *World) void {

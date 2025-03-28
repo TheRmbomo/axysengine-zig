@@ -124,7 +124,7 @@ fn createSquare(app: *App, local_translate: glm.Vec2, translate: glm.Vec2, color
 	const square_geometry = geometry_map.get("square") orelse return;
 	const default_shader = shader_map.get("default") orelse return;
 
-	const render_node: *App.IdNode = try app.render_allocator.create();
+	const render_node: *App.RenderNode = try app.render_allocator.create();
 
 	const square = app.world.newEntity(.{
 		.geometry = square_geometry,
@@ -148,24 +148,29 @@ fn createSquare(app: *App, local_translate: glm.Vec2, translate: glm.Vec2, color
 }
 
 pub fn leftDown(app: *App, _: sdl.MouseButtonEvent) !void {
-	var hover_query_list = try app.world.query(struct{
+	var hover_query_list = try app.world.queryIds(struct{
 		id: EntityID,
 		hovered: void,
 		holdable: void,
 	}, systems.HeldQuery);
 	defer hover_query_list.deinit();
 
-	for (hover_query_list.items) |item| {
-		try app.world.setFlag(item.id, "held");
+	for (hover_query_list.items) |id| {
+		try app.world.setFlag(id, "held");
 
-		if (app.world.matchComponents(item.id, struct{
+		if (app.world.matchComponents(id, struct{
 			translate: *glm.Vec2,
 			camera: *EntityID,
 		})) |item_data| {
 			var offset = item_data.translate.*;
 			offset.subWith(&app.screenToCamera(item_data.camera.*, app.mouse));
-			try app.world.setComponent(item.id, "hold_offset", offset);
+			try app.world.setComponent(id, "hold_offset", offset);
 		}
+
+        if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| {
+            app.render_list.remove(render_node.*);
+            app.render_list.prepend(render_node.*);
+        }
 	}
 }
 
@@ -186,7 +191,7 @@ pub fn leftClick(app: *App, _: sdl.MouseButtonEvent) !void {
 		if (!app.world.hasFlag(hovered.id, "expandable")) return;
 
 		// try systems.startCameraInterpolation(app, hovered.id, app.screen_camera);
-		try ui.changeCameras(app, hovered.id, app.screen_camera);
+		// try ui.changeCameras(app, hovered.id, app.screen_camera);
 	}
 }
 
@@ -202,7 +207,7 @@ pub fn rightClick(app: *App, _: sdl.MouseButtonEvent) !void {
 	const circle_geometry = geometry_map.get("circle") orelse return;
 	const default_shader = shader_map.get("default") orelse return;
 
-	const render_node: *App.IdNode = try app.render_allocator.create();
+	const render_node: *App.RenderNode = try app.render_allocator.create();
 
 	const node = app.world.newEntity(.{
         .node_id = node_id,
@@ -220,7 +225,6 @@ pub fn rightClick(app: *App, _: sdl.MouseButtonEvent) !void {
 
 		.camera = app.world_camera,
 		.render_node = render_node,
-		// .render_layer = @as(u8, 0),
 		.color = glm.Vec3.blue,
 		.primitive_type = primitives.circle.type,
 

@@ -50,7 +50,7 @@ pub const App = struct {
 	world_camera: EntityID,
 	// frame_buffers: [2]gl.UInt = undefined,
 
-	render_allocator: std.heap.MemoryPool(IdNode),
+	render_allocator: std.heap.MemoryPool(RenderNode),
 	render_list: std.DoublyLinkedList(u64) = .{},
 
 	mouse: glm.Vec2,
@@ -72,7 +72,7 @@ pub const App = struct {
 	onLeftDrag: MouseMotionHandler = null,
 	onRightDrag: MouseMotionHandler = null,
 
-	pub const IdNode = std.DoublyLinkedList(u64).Node;
+	pub const RenderNode = std.DoublyLinkedList(u64).Node;
 
 	// fps_window: [600]f32 = undefined,
 	// fps_window_index: usize = 0,
@@ -171,7 +171,7 @@ pub const App = struct {
 					var hover_query_list = try app.world.queryIds(systems.HoveredQuery, null);
 					defer hover_query_list.deinit();
 					for (hover_query_list.items) |id| {
-						if (app.world.getComponent(id, *App.IdNode, "render_node")) |render_node| {
+						if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| {
 							app.render_list.remove(render_node.*);
 							app.render_allocator.destroy(render_node.*);
 						}

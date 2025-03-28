@@ -119,9 +119,15 @@ pub fn render(app: *App) !void {
 }
 
 fn renderCamera(app: *App, camera_id: EntityID, find_list: std.ArrayList(u64)) !void {
+    _ = find_list;
+
     var i: f32 = 0;
 
-    for (find_list.items) |id| {
+    var maybe_node = app.render_list.first;
+    while (maybe_node) |node| {
+        const id = node.data;
+        maybe_node = node.next;
+
         defer i += 10 * std.math.floatEps(f32);
 
         const item = app.world.matchComponents(id, RenderQuery) orelse continue;
@@ -233,7 +239,13 @@ pub fn findIntersections(app: *App) !void {
 }
 
 fn findCameraIntersections(app: *App, camera_id: EntityID, find_list: std.ArrayList(u64)) ?EntityID {
-    for (find_list.items) |id| {
+    _ = find_list;
+
+    var maybe_node = app.render_list.first;
+    while (maybe_node) |node| {
+        const id = node.data;
+        maybe_node = node.next;
+
         const item = app.world.matchComponents(id, CollideQuery) orelse continue;
         if (item.camera.* != camera_id) continue;
 

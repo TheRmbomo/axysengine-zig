@@ -41,6 +41,13 @@ pub const Mat4 = struct {
 		.{x, y, z, 1},
 	} }; }
 
+	pub fn rotate(r: f32) @This() { return .{ .data = .{
+		.{std.math.cos(r), -std.math.sin(r), 0, 0},
+		.{std.math.sin(r), std.math.cos(r), 0, 0},
+		.{0, 0, 1, 0},
+		.{0, 0, 0, 1},
+	} }; }
+
 	pub fn scale(x: f32, y: f32, z: f32) @This() { return .{ .data = .{
 		.{x, 0, 0, 0},
 		.{0, y, 0, 0},

@@ -33,10 +33,8 @@ pub const ArchetypeKey = struct{
 
 pub const Archetype = struct {
 	hash: u64,
-	component_lists: std.ArrayHashMapUnmanaged(
-		ArchetypeKey, IComponentList, ArchetypeKeyHasher, true
-	) = .{},
-	entity_ids: std.ArrayListUnmanaged(EntityID) = .{},
+	component_lists: std.ArrayHashMapUnmanaged(ArchetypeKey, IComponentList, ArchetypeKeyHasher, true) = .empty,
+	entity_ids: std.ArrayListUnmanaged(EntityID) = .empty,
 
 	pub fn new(self: *Archetype, allocator: Allocator, entity: EntityID) error{OutOfMemory}!u32 {
 		const new_row = self.entity_ids.items.len;

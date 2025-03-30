@@ -2,7 +2,7 @@ const std = @import("std");
 
 const glm = @import("glm/index.zig");
 
-const App = @import("app.zig").App;
+const App = @import("app/index.zig").App;
 const EntityID = @import("ecs/world.zig").EntityID;
 
 pub const SpringContext = struct{

@@ -1,3 +1,4 @@
+const std = @import("std");
 const sdl = @import("sdl2");
 const gl = @import("gl");
 
@@ -7,6 +8,10 @@ pub fn init(width: usize, height: usize)!struct { sdl.Window, ?*anyopaque } {
 		.events = true,
 		.audio = true,
 	});
+
+    _ = sdl.c.SDL_GL_SetAttribute(sdl.c.SDL_GL_MULTISAMPLEBUFFERS, 1);
+    _ = sdl.c.SDL_GL_SetAttribute(sdl.c.SDL_GL_MULTISAMPLESAMPLES, 8);
+	_ = sdl.c.SDL_GL_SetSwapInterval(@as(c_int, 0));
 
 	const window = try sdl.createWindow(
 		"AxysEngine",
@@ -20,8 +25,7 @@ pub fn init(width: usize, height: usize)!struct { sdl.Window, ?*anyopaque } {
 	try gl.loadExtensions(void, getProcAddress);
 	gl.clearColor(0x.1, 0x.1, 0x.1, 0x1);
 	gl.enable(.depth_test);
-
-	_ = sdl.c.SDL_GL_SetSwapInterval(@as(c_int, 0));
+    gl.enable(.multisample);
 
 	return .{window, context};
 }

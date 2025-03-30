@@ -1,14 +1,19 @@
 const std = @import("std");
 
+const gl = @import("gl");
 const sdl = @import("sdl2");
 
-const World = @import("ecs/world.zig").World;
-const EntityID = @import("ecs/world.zig").EntityID;
+const World = @import("../ecs/world.zig").World;
+const EntityID = @import("../ecs/world.zig").EntityID;
+const Geometry = @import("../gl/geometry.zig").Geometry;
+const Shader = @import("../gl/shader.zig").Shader;
+const createGeometry = @import("../gl/geometry.zig").createGeometry;
+const Primitive = @import("../gl/primitives.zig").Primitive;
+const glm = @import("../glm/index.zig");
+const systems = @import("../systems/index.zig");
 
-const systems = @import("systems.zig");
-
-const glm = @import("glm/index.zig");
-const gl = @import("gl");
+const node_module = @import("node.zig");
+const link_module = @import("link.zig");
 
 pub const Window = struct{
 	width: i32,
@@ -18,7 +23,9 @@ pub const Window = struct{
 
 pub const OrthoCamera = struct{
 	translate: glm.Vec2 = .zero,
+    rotate: f32 = 0,
 	scale: glm.Vec2 = .one,
+    local_translate: glm.Vec2 = .zero,
 	transform: glm.Mat4 = .identity,
 	inverse_transform: glm.Mat4 = .identity,
 	update_transform: void = {},
@@ -27,12 +34,10 @@ pub const OrthoCamera = struct{
 	view_projection_matrix: glm.Mat4 = .identity,
 	inverse_view_projection_matrix: glm.Mat4 = .identity,
 	update_projection: void = {},
-
-	// frame_buffer: gl.Framebuffer = .invalid,
-	// render_buffer: ?gl.Renderbuffer = null,
 };
 
-const HandlerErrs = error{OutOfMemory, MissingComponent};
+// const HandlerErrs = error{OutOfMemory};
+const HandlerErrs = anyerror;
 const MouseButtonHandler = ?*const fn (app: *App, event: sdl.MouseButtonEvent) HandlerErrs!void;
 const MouseMotionHandler = ?*const fn (app: *App, event: sdl.MouseMotionEvent) HandlerErrs!void;
 
@@ -48,16 +53,27 @@ pub const App = struct {
 	window: Window,
 	screen_camera: EntityID,
 	world_camera: EntityID,
-	// frame_buffers: [2]gl.UInt = undefined,
 
 	render_allocator: std.heap.MemoryPool(RenderNode),
 	render_list: std.DoublyLinkedList(u64) = .{},
+
+    geometry_map: std.StringHashMapUnmanaged(Geometry) = .empty,
+    shader_map: std.StringHashMapUnmanaged(Shader) = .empty,
 
 	mouse: glm.Vec2,
 	mouse_last_pressed_left: ?LastPressed = null,
 	mouse_last_pressed_right: ?LastPressed = null,
 	mouse_dragging_left: bool = false,
 	mouse_dragging_right: bool = false,
+
+    hovered: ?EntityID = null,
+
+    node_node_allocator: std.heap.MemoryPool(NodeNode),
+    nodes: std.DoublyLinkedList(node_module.Node),
+
+    link_end_node_allocator: std.heap.MemoryPool(LinkEndNode),
+    link_allocator: std.heap.MemoryPool(link_module.Link),
+    active_link: ?EntityID = null,
 
 	onLeftDown: MouseButtonHandler = null,
 	onLeftUp: MouseButtonHandler = null,
@@ -73,14 +89,18 @@ pub const App = struct {
 	onRightDrag: MouseMotionHandler = null,
 
 	pub const RenderNode = std.DoublyLinkedList(u64).Node;
+	pub const NodeNode = std.DoublyLinkedList(node_module.Node).Node;
+	pub const LinkEndNode = std.DoublyLinkedList(link_module.LinkEnd).Node;
+    pub const LinkPtr = *align(std.heap.MemoryPool(link_module.Link).item_alignment) link_module.Link;
 
-	// fps_window: [600]f32 = undefined,
-	// fps_window_index: usize = 0,
-	
 	pub fn init(allocator: std.mem.Allocator, window: Window) !App {
 		const aspect = @as(f32, @floatFromInt(window.width))/@as(f32, @floatFromInt(window.height));
 		const world_height = 2.5;
 		const world_width = aspect * world_height;
+
+        const node_node_allocator: std.heap.MemoryPool(NodeNode) = .init(allocator);
+        const link_end_node_allocator: std.heap.MemoryPool(LinkEndNode) = .init(allocator);
+        const link_allocator: std.heap.MemoryPool(link_module.Link) = .init(allocator);
 
 		var app = App{
 			.world = try .init(allocator),
@@ -89,35 +109,13 @@ pub const App = struct {
 			.screen_camera = undefined,
 			.world_camera = undefined,
 			.render_allocator = .init(allocator),
+
+            .node_node_allocator = node_node_allocator,
+            .nodes = .{},
+
+            .link_end_node_allocator = link_end_node_allocator,
+            .link_allocator = link_allocator,
 		};
-
-		// const u_window_width: usize = @intCast(window.width);
-		// const u_window_height: usize = @intCast(window.height);
-	
-		// const screen_texture = gl.genTexture();
-		// gl.bindTexture(screen_texture, .@"2d");
-		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_WRAP_S, gl.binding.REPEAT);
-		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_WRAP_T, gl.binding.REPEAT);
-		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_MIN_FILTER, gl.binding.LINEAR);
-		// gl.binding.texParameteri(gl.binding.TEXTURE_2D, gl.binding.TEXTURE_MAG_FILTER, gl.binding.LINEAR);
-		// gl.textureImage2D(.@"2d", 0, .rgb, u_window_width, u_window_height, .rgb, .unsigned_byte, null);
-		//
-		// const screen_render_buffer = gl.genRenderbuffer();
-		// gl.bindRenderbuffer(screen_render_buffer, .buffer);
-		// gl.renderbufferStorage(
-		// screen_render_buffer, .buffer, .depth_stencil, u_window_width, u_window_height
-		// );
-		//
-		// const screen_frame_buffer = gl.genFramebuffer();
-		// gl.bindFramebuffer(screen_frame_buffer, .buffer);
-		// gl.framebufferTexture2D(screen_frame_buffer, .buffer, .color0, .@"2d", screen_texture, 0);
-		// gl.framebufferRenderbuffer(
-		// screen_frame_buffer, .buffer, .depth_stencil, .buffer, screen_render_buffer
-		// );
-		//
-		// std.debug.assert(gl.checkFramebufferStatus(.buffer) == .complete);
-
-		// app.frame_buffers = .{0, @intFromEnum(screen_frame_buffer)};
 
 		app.screen_camera = try app.world.newEntity(OrthoCamera{
 			.translate = .{
@@ -129,8 +127,6 @@ pub const App = struct {
 				.x = @as(f32, @floatFromInt(window.width)) / 2,
 				.y = @as(f32, @floatFromInt(window.height)) / 2,
 			}).inverse(),
-
-			// .frame_buffer = screen_frame_buffer,
 		});
 
 		app.world_camera = try app.world.newEntity(OrthoCamera{
@@ -140,10 +136,31 @@ pub const App = struct {
 		return app;
 	}
 
-	pub fn deinit(self: *App) void {
-		self.world.deinit();
-		self.render_allocator.deinit();
+	pub fn deinit(app: *App) void {
+		app.world.deinit();
+		app.render_allocator.deinit();
+
+        var geometry_iter = app.geometry_map.valueIterator();
+        while (geometry_iter.next()) |geometry| {
+            geometry.deinit(app.world.allocator);
+        }
+
+        app.geometry_map.deinit(app.world.allocator);
+        app.shader_map.deinit(app.world.allocator);
+        app.node_node_allocator.deinit();
+        app.link_end_node_allocator.deinit();
+        app.link_allocator.deinit();
 	}
+
+    pub fn registerShader(app: *App, key: []const u8, shader: Shader) !void {
+        try app.shader_map.put(app.world.allocator, key, shader);
+    }
+
+    pub fn registerGeometry(app: *App, key: []const u8, primitive: Primitive) !Geometry {
+        const geometry = try createGeometry(app.world.allocator, primitive);
+        try app.geometry_map.put(app.world.allocator, key, geometry);
+        return geometry;
+    }
 
 	pub fn update(app: *App, _: u64) void {
 		// const f_dt: f32 = @floatFromInt(dt);
@@ -154,7 +171,10 @@ pub const App = struct {
 		// for (app.fps_window) |frames| { sum += frames; }
 		// std.debug.print("{d}\n", .{sum/app.fps_window.len});
 
-		app.pollEvents() catch unreachable;
+		app.pollEvents() catch |e| {
+            std.debug.print("{any}\n", .{e});
+            return;
+        };
 	}
 
 	fn pollEvents(app: *App) !void {
@@ -168,15 +188,47 @@ pub const App = struct {
 				}
 
 				if (key.keycode == sdl.Keycode.d) {
-					var hover_query_list = try app.world.queryIds(systems.HoveredQuery, null);
-					defer hover_query_list.deinit();
-					for (hover_query_list.items) |id| {
+					// var hover_query_list = try app.world.queryIds(systems.HoveredQuery, null);
+					// defer hover_query_list.deinit();
+					// for (hover_query_list.items) |id| {
+                    if (app.hovered) |id| {
+                        if (app.world.getComponent(id, *node_module.Node, "node")) |node| {
+                            var maybe_link_end_node = node.*.links.first;
+                            while (maybe_link_end_node) |link_end_node| {
+                                maybe_link_end_node = link_end_node.next;
+
+                                const link = link_end_node.data.link;
+
+                                if (app.world.getComponent(link.id, *App.RenderNode, "render_node")) |render_node| {
+                                    app.render_list.remove(render_node.*);
+                                    app.render_allocator.destroy(render_node.*);
+                                }
+
+                                _ = app.world.remove(link.id);
+
+                                link.destroy(&app.link_end_node_allocator, &app.link_allocator);
+                            }
+
+                            app.nodes.remove(node.*.ptr);
+                            app.node_node_allocator.destroy(node.*.ptr);
+                        }
+
+                        if (app.world.getComponent(id, LinkPtr, "link")) |link| {
+                            _ = link;
+                            return;
+
+                            // app.links.remove(link.*.ptr);
+                            // app.link_allocator.destroy(link.*.ptr);
+                        }
+
 						if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| {
 							app.render_list.remove(render_node.*);
 							app.render_allocator.destroy(render_node.*);
 						}
 
 						_ = app.world.remove(id);
+
+                        app.hovered = null;
 					}
 				}
 			},
@@ -325,5 +377,19 @@ pub const App = struct {
 		app.world.getComponent(camera, glm.Mat4, "inverse_view_projection_matrix").?.mul4x1With(&point4);
 		return point4.vec2();
 	}
+
+    pub fn prependRenderNode(app: *App, id: EntityID) !void {
+        const render_node: *App.RenderNode = try app.render_allocator.create();
+        try app.world.setComponent(id, "render_node", render_node);
+        render_node.* = .{ .data = id };
+        app.render_list.prepend(render_node);
+    }
+
+    pub fn appendRenderNode(app: *App, id: EntityID) !void {
+        const render_node: *App.RenderNode = try app.render_allocator.create();
+        try app.world.setComponent(id, "render_node", render_node);
+        render_node.* = .{ .data = id };
+        app.render_list.append(render_node);
+    }
 };
 

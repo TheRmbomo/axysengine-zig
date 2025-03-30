@@ -39,3 +39,9 @@ pub fn compile(
 
 	return shader;
 }
+
+pub const Shader = struct {
+    program: gl.Program,
+    locations: []const ?u32,
+};
+

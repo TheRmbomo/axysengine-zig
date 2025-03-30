@@ -6,9 +6,10 @@ pub const Vec2 = struct {
 	y: f32,
 
 	pub const zero = Vec2{ .x = 0, .y = 0 };
+	pub const one = Vec2{ .x = 1, .y = 1 };
+
 	pub const _x = Vec2{ .x = 1, .y = 0 };
 	pub const _y = Vec2{ .x = 0, .y = 1 };
-	pub const one = Vec2{ .x = 1, .y = 1 };
 
 	pub fn vec4(self: *const @This(), z: f32, w: f32) Vec4 {
 		return Vec4{ .x = self.x, .y = self.y, .z = z, .w = w };
@@ -20,6 +21,10 @@ pub const Vec2 = struct {
 
 	pub fn mat4Scale(self: *const @This(), z: f32) Mat4 {
 		return Mat4.scale(self.x, self.y, z);
+	}
+
+	pub fn len(self: *const @This()) f32 {
+		return std.math.sqrt(self.len2());
 	}
 
 	pub fn len2(self: *const @This()) f32 {

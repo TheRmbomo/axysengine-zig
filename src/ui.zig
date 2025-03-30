@@ -1,14 +1,7 @@
 const std = @import("std");
 
-const gl = @import("gl");
-const sdl = @import("sdl2");
-
-const App = @import("app.zig").App;
-const Camera = @import("app.zig").OrthoCamera;
-const Window = @import("app.zig").Window;
-const world = @import("ecs/world.zig");
+const App = @import("app/index.zig").App;
 const EntityID = @import("ecs/world.zig").EntityID;
-const Geometry = @import("gl/geometry.zig").Geometry;
 const glm = @import("glm/index.zig");
 
 const SwapCameraKey = "swap_camera";

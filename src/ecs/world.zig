@@ -17,8 +17,8 @@ pub const World = struct {
 	allocator: std.mem.Allocator,
 
 	counter: EntityID = 0,
-	entities: std.AutoHashMapUnmanaged(EntityID, Pointer) = .{},
-	archetypes: std.AutoArrayHashMapUnmanaged(u64, Archetype) = .{},
+	entities: std.AutoHashMapUnmanaged(EntityID, Pointer) = .empty,
+	archetypes: std.AutoArrayHashMapUnmanaged(u64, Archetype) = .empty,
 
 	pub const Pointer = struct {
 		archetype_index: u16,

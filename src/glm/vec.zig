@@ -31,6 +31,14 @@ pub const Vec2 = struct {
 		return self.x*self.x + self.y*self.y;
 	}
 
+    pub fn normalized(self: *const @This()) @This() {
+        return self.mulScalar(1/self.len());
+    }
+
+    pub fn normalize(self: *const @This()) void {
+        self.mulWithScalar(1/self.len());
+    }
+
 	pub fn negative(self: *const @This()) @This() {
 		return .{ .x = -self.x, .y = -self.y };
 	}
@@ -138,6 +146,8 @@ pub const Vec4 = struct {
 	pub const _y = Vec4{ .x = 0, .y = 1, .z = 0, .w = 0 };
 	pub const _z = Vec4{ .x = 0, .y = 1, .z = 1, .w = 0 };
 	pub const _w = Vec4{ .x = 0, .y = 1, .z = 0, .w = 1 };
+
+	pub inline fn toArray(v: @This()) [4]f32 { return .{ v.x, v.y, v.z, v.w }; }
 
 	pub fn vec2(v: Vec4) Vec2 { return .{ .x = v.x, .y = v.y }; }
 

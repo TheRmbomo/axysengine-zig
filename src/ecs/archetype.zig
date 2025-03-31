@@ -27,7 +27,7 @@ pub const ArchetypeKey = struct{
         _: std.fmt.FormatOptions,
         writer: anytype,
     ) !void {
-        _ = try writer.print("Key<{s}:{s}>", .{self.name, self.type_name});
+        _ = try writer.print("Key<\"{s}:{s}\">", .{self.name, self.type_name});
     }
 };
 

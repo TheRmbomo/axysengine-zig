@@ -531,7 +531,10 @@ pub const World = struct {
 	}
 
 	pub inline fn archetypeByID(world: *const World, entity: EntityID) *Archetype {
-		const ptr = world.entities.get(entity).?;
+		const ptr = world.entities.get(entity) orelse {
+            std.debug.print("ID {d} doesn't exist.\n", .{entity});
+            unreachable;
+        };
 		return &world.archetypes.values()[ptr.archetype_index];
 	}
 

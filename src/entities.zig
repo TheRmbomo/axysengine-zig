@@ -84,10 +84,12 @@ pub fn createLink(app: *App, start_id: EntityID) !void {
     errdefer start_node.links.remove(start_link);
 
 	const square_geometry = app.geometry_map.get("square") orelse return error.MissingGeometry;
+	const arrow_geometry = app.geometry_map.get("arrow") orelse return error.MissingGeometry;
 	const default_shader = app.shader_map.get("default") orelse return error.MissingShader;
 
-	const link_id = try app.world.newEntity(.{
+	const link_stroke_id = try app.world.newEntity(.{
         .link = link_ptr,
+        .update_link = {},
         .node_a = @as(?EntityID, start_id),
         .node_b = @as(?EntityID, null),
 
@@ -105,15 +107,54 @@ pub fn createLink(app: *App, start_id: EntityID) !void {
 		.inverse_transform = glm.Mat4.identity,
 		.update_transform = {},
 	});
-    link_ptr.id = link_id;
-    app.active_link = link_id;
+    link_ptr.id = link_stroke_id;
+    app.active_link = link_stroke_id;
+
+    const arrow_a_id = try app.world.newEntity(.{
+		.camera = app.world_camera,
+		.color = glm.Vec3.green,
+		.geometry = arrow_geometry,
+		.primitive_type = primitives.arrow.type,
+		.shader = default_shader,
+
+		.local_translate = glm.Vec2.zero,
+		.translate = glm.Vec2.zero,
+		.rotate = @as(f32, 0),
+		.scale = glm.Vec2.one,
+		.transform = glm.Mat4.identity,
+		.inverse_transform = glm.Mat4.identity,
+		.update_transform = {},
+    });
+
+    const arrow_b_id = try app.world.newEntity(.{
+		.camera = app.world_camera,
+		.color = glm.Vec3.green,
+		.geometry = arrow_geometry,
+		.primitive_type = primitives.arrow.type,
+		.shader = default_shader,
+
+		.translate = glm.Vec2.zero,
+		.rotate = @as(f32, 0),
+		.scale = glm.Vec2.one,
+		.local_translate = glm.Vec2.zero,
+		.transform = glm.Mat4.identity,
+		.inverse_transform = glm.Mat4.identity,
+		.update_transform = {},
+    });
 
     errdefer {
-        _ = app.world.remove(link_id);
+        _ = app.world.remove(link_stroke_id);
+        _ = app.world.remove(arrow_a_id);
+        _ = app.world.remove(arrow_b_id);
         app.active_link = null;
     }
 
-    try app.appendRenderNode(link_id);
+    try app.world.setComponent(link_stroke_id, "arrow_a", arrow_a_id);
+    try app.world.setComponent(link_stroke_id, "arrow_b", arrow_b_id);
+
+    try app.appendRenderNode(arrow_a_id);
+    try app.appendRenderNode(arrow_b_id);
+    try app.appendRenderNode(link_stroke_id);
 }
 
 pub fn createSquare(app: *App, local_translate: glm.Vec2, translate: glm.Vec2, color: glm.Vec3) !void {

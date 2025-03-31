@@ -1,4 +1,5 @@
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 
 const gl = @import("gl");
 const sdl = @import("sdl2");
@@ -22,15 +23,18 @@ const Link = @import("app/link.zig");
 const Window = @import("app/index.zig").Window;
 
 pub fn main() !void {
+	var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+	const allocator = gpa.allocator();
+    try runApp(allocator);
+}
+
+fn runApp(allocator: Allocator) !void {
 	const window_width, const window_height = .{1280, 720};
 
 	const window, const context = try init(window_width, window_height);
 	defer sdl.quit();
 	defer window.destroy();
 	defer sdl.c.SDL_GL_DeleteContext(context);
-	
-	var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-	const allocator = gpa.allocator();
 
 	var app = try App.init(allocator, .{
 		.width = @as(i32, window_width),
@@ -78,6 +82,7 @@ pub fn main() !void {
     _ = try app.registerGeometry("square", primitives.square);
     _ = try app.registerGeometry("rectangle", primitives.rectangle);
     _ = try app.registerGeometry("circle", primitives.circle);
+    _ = try app.registerGeometry("arrow", primitives.arrow);
 
 	try entities.createSquare(&app, .{ .x = 0.5, .y = 0.5 }, .{ .x = 10, .y = 10 }, .white);
 	try entities.createSquare(&app, .{ .x = -0.5, .y = 0.5 }, .{
@@ -112,7 +117,7 @@ pub fn main() !void {
 	}
 }
 
-pub fn leftDown(app: *App, _: sdl.MouseButtonEvent) !void {
+fn leftDown(app: *App, _: sdl.MouseButtonEvent) !void {
     if (app.hovered) |hovered_id| if (app.world.matchComponents(hovered_id, struct{
 		holdable: void,
 	})) |_| {
@@ -136,7 +141,7 @@ pub fn leftDown(app: *App, _: sdl.MouseButtonEvent) !void {
     };
 }
 
-pub fn leftUp(app: *App, _: sdl.MouseButtonEvent) !void {
+fn leftUp(app: *App, _: sdl.MouseButtonEvent) !void {
 	var held_query_list = try app.world.query(systems.HeldQuery, null);
 	defer held_query_list.deinit();
 
@@ -148,7 +153,7 @@ pub fn leftUp(app: *App, _: sdl.MouseButtonEvent) !void {
 
 var camera_position_on_right_click: glm.Vec2 = .zero;
 
-pub fn leftClick(_: *App, _: sdl.MouseButtonEvent) !void {
+fn leftClick(_: *App, _: sdl.MouseButtonEvent) !void {
 	// if (app.world.querySingle(systems.HoveredQuery, null)) |hovered| {
     //     if (!app.world.hasFlag(hovered.id, "expandable")) return;
 
@@ -157,11 +162,11 @@ pub fn leftClick(_: *App, _: sdl.MouseButtonEvent) !void {
 	// }
 }
 
-pub fn rightDown(app: *App, _: sdl.MouseButtonEvent) !void {
+fn rightDown(app: *App, _: sdl.MouseButtonEvent) !void {
 	camera_position_on_right_click = app.world.getComponent(app.world_camera, glm.Vec2, "translate").?.*;
 }
 
-pub fn rightClick(app: *App, _: sdl.MouseButtonEvent) !void {
+fn rightClick(app: *App, _: sdl.MouseButtonEvent) !void {
 	if (app.hovered) |hovered_id| {
         if (app.active_link) |active_link_id| {
             try connectLink(app, active_link_id, hovered_id);
@@ -174,27 +179,9 @@ pub fn rightClick(app: *App, _: sdl.MouseButtonEvent) !void {
     }
 }
 
-pub fn connectLink(app: *App, link_id: EntityID, node_id: EntityID) !void {
+fn connectLink(app: *App, link_id: EntityID, node_id: EntityID) !void {
     const link_ptr = app.world.getComponent(link_id, App.LinkPtr, "link")
         orelse return error.MissingLink;
-
-    const node_ptr = app.world.getComponent(node_id, *node_module.Node, "node")
-        orelse return error.InvalidNode;
-
-    const end_link: *App.LinkEndNode = try app.link_end_node_allocator.create();
-    errdefer {
-        link_ptr.*.end_b = null;
-        node_ptr.*.links.remove(end_link);
-        app.link_end_node_allocator.destroy(end_link);
-    }
-    end_link.* = .{ .data = .{
-        .type = .in,
-        .link = link_ptr.*,
-        .node = undefined,
-    } };
-    link_ptr.*.end_b = end_link;
-    end_link.data.node = node_ptr.*;
-    node_ptr.*.links.append(end_link);
 
     const link = app.world.matchComponents(link_id, struct{
         node_a: *?EntityID,
@@ -215,10 +202,30 @@ pub fn connectLink(app: *App, link_id: EntityID, node_id: EntityID) !void {
         link.node_a.* = node_id
     else return error.AlreadyConnected;
 
+    const node_ptr = app.world.getComponent(node_id, *node_module.Node, "node")
+        orelse return error.InvalidNode;
+
+    const end_link: *App.LinkEndNode = try app.link_end_node_allocator.create();
+    errdefer {
+        link_ptr.*.end_b = null;
+        node_ptr.*.links.remove(end_link);
+        app.link_end_node_allocator.destroy(end_link);
+    }
+    end_link.* = .{ .data = .{
+        .type = .in,
+        .link = link_ptr.*,
+        .node = undefined,
+    } };
+    link_ptr.*.end_b = end_link;
+    end_link.data.node = node_ptr.*;
+    node_ptr.*.links.append(end_link);
+
     app.active_link = null;
+
+    try app.world.setFlag(link_id, "update_link");
 }
 
-pub fn rightDrag(app: *App, _: sdl.MouseMotionEvent) !void {
+fn rightDrag(app: *App, _: sdl.MouseMotionEvent) !void {
     const start = app.screenToCamera(app.world_camera, app.mouse_last_pressed_right.?.position);
     var current = app.screenToCamera(app.world_camera, app.mouse);
     current.subWith(&start);
@@ -231,4 +238,6 @@ pub fn rightDrag(app: *App, _: sdl.MouseMotionEvent) !void {
 
 test {
     std.testing.refAllDecls(@This());
+
+    try runApp(std.testing.allocator);
 }

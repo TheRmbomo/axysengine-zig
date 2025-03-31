@@ -214,10 +214,10 @@ pub const Mat4 = struct {
 			.{0,0,1,0},
 			.{0,1,0,2},
 		} };
-		var v = Vec4{ .data = .{5, 1, 0, 1} };
+		var v = Vec4{ .x = 5, .y = 1, .z = 0, .w = 1 };
 
 		m.mul4x1With(&v);
-		try expectApproxEqAbsDeep([4]f32{10, 2, 5, 2}, v.data, eps);
+		try expectApproxEqAbsDeep([4]f32{10, 2, 5, 2}, v.toArray(), eps);
 	}
 
 	pub fn mulWithScalar(matrix: *@This(), c: f32) void {

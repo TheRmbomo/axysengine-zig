@@ -2,25 +2,22 @@ const std = @import("std");
 const gl = @import("gl");
 
 pub const Primitive = struct {
-	dimensions: u8,
+	dimensions: u8 = 2,
 	type: gl.PrimitiveType,
 	data: []const f32,
-	usage: gl.BufferUsage,
+	usage: gl.BufferUsage = .static_draw,
 };
 
 pub const triangle = Primitive{
-	.dimensions = 2,
 	.type = .triangles,
 	.data = &[_]f32{
 		-0.5, -0.5,
 		0.5, -0.5,
 		0, 0.5,
 	},
-	.usage = .static_draw,
 };
 
 pub const square = Primitive{
-	.dimensions = 2,
 	.type = .triangle_strip,
 	.data = &[_]f32{
 		-0.5, -0.5,
@@ -28,11 +25,9 @@ pub const square = Primitive{
 		-0.5, 0.5,
 		0.5, 0.5,
 	},
-	.usage = .static_draw,
 };
 
 pub const rectangle = Primitive{
-	.dimensions = 2,
 	.type = .line_loop,
 	.data = &[_]f32{
 		-0.5, -0.5,
@@ -40,11 +35,9 @@ pub const rectangle = Primitive{
 		0.5, 0.5,
 		-0.5, 0.5,
 	},
-	.usage = .static_draw,
 };
 
 pub const circle = Primitive{
-	.dimensions = 2,
 	.type = .triangle_fan,
 	.data = circle: {
 		const vertices = 60;
@@ -62,5 +55,16 @@ pub const circle = Primitive{
 		const const_data = data;
 		break :circle &const_data;
 	},
-	.usage = .static_draw,
+};
+
+pub const arrow = Primitive{
+    .type = .triangle_strip,
+    .data = &[_]f32{
+        0.30, -0.50,
+        0.46, -0.42,
+        0.00,  0.10,
+        0.00,  0.50,
+        -0.30, -0.50,
+        -0.46, -0.42,
+    },
 };

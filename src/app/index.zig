@@ -192,42 +192,7 @@ pub const App = struct {
 					// defer hover_query_list.deinit();
 					// for (hover_query_list.items) |id| {
                     if (app.hovered) |id| {
-                        if (app.world.getComponent(id, *node_module.Node, "node")) |node| {
-                            var maybe_link_end_node = node.*.links.first;
-                            while (maybe_link_end_node) |link_end_node| {
-                                maybe_link_end_node = link_end_node.next;
-
-                                const link = link_end_node.data.link;
-
-                                if (app.world.getComponent(link.id, *App.RenderNode, "render_node")) |render_node| {
-                                    app.render_list.remove(render_node.*);
-                                    app.render_allocator.destroy(render_node.*);
-                                }
-
-                                _ = app.world.remove(link.id);
-
-                                link.destroy(&app.link_end_node_allocator, &app.link_allocator);
-                            }
-
-                            app.nodes.remove(node.*.ptr);
-                            app.node_node_allocator.destroy(node.*.ptr);
-                        }
-
-                        if (app.world.getComponent(id, LinkPtr, "link")) |link| {
-                            _ = link;
-                            return;
-
-                            // app.links.remove(link.*.ptr);
-                            // app.link_allocator.destroy(link.*.ptr);
-                        }
-
-						if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| {
-							app.render_list.remove(render_node.*);
-							app.render_allocator.destroy(render_node.*);
-						}
-
-						_ = app.world.remove(id);
-
+                        app.remove(id);
                         app.hovered = null;
 					}
 				}
@@ -309,6 +274,11 @@ pub const App = struct {
 			.mouse_motion => |event| {
 				app.mouse.x = @floatFromInt(event.x);
 				app.mouse.y = @floatFromInt(event.y);
+
+                if (app.active_link) |active_link| {
+                    try app.world.setFlag(active_link, "update_link");
+                }
+
 				if (app.onMouseMove) |act| try act(app, event);
 
 				if (app.mouse_last_pressed_left) |last_left| {
@@ -366,6 +336,40 @@ pub const App = struct {
 			else => std.debug.print("{any}\n", .{ev}),
 		};
 	}
+
+    pub fn remove(app: *App, id: EntityID) void {
+        if (app.world.getComponent(id, *node_module.Node, "node")) |node| {
+            var maybe_link_end_node = node.*.links.first;
+            while (maybe_link_end_node) |link_end_node| {
+                maybe_link_end_node = link_end_node.next;
+                app.remove(link_end_node.data.link.id);
+            }
+
+            app.nodes.remove(node.*.ptr);
+            app.node_node_allocator.destroy(node.*.ptr);
+        }
+
+        if (app.world.getComponent(id, LinkPtr, "link")) |link_ptr| {
+            const link = link_ptr.*;
+            if (app.world.matchComponents(link.id, struct{
+                arrow_a: *EntityID,
+                arrow_b: *EntityID,
+            })) |data| {
+                const arrow_a = data.arrow_a.*;
+                const arrow_b = data.arrow_b.*;
+                app.remove(arrow_a);
+                app.remove(arrow_b);
+            }
+            link.destroy(&app.link_end_node_allocator, &app.link_allocator);
+        }
+
+        if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| {
+            app.render_list.remove(render_node.*);
+            app.render_allocator.destroy(render_node.*);
+        }
+
+        _ = app.world.remove(id);
+    }
 
 	pub fn screenToCamera(app: *App, camera: EntityID, screen_point: glm.Vec2) glm.Vec2 {
 		var point4 = glm.Vec4{

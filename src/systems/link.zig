@@ -51,7 +51,7 @@ pub fn updateLinks(app: *App) !void {
             if (app.world.getComponent(node_b, glm.Vec2, "translate")) |translate| translate.*
             else null
             else null
-        ) orelse app.screenToCamera(link.camera.*, app.mouse);
+        ) orelse try app.screenToCamera(link.camera.*, app.mouse);
 
         const delta = end_translate.sub(&begin_translate);
         const d_len = delta.len();

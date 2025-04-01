@@ -16,11 +16,6 @@ pub fn updateHeld(app: *App) !void {
         defer held_query_list.deinit();
 
         for (held_query_list.items) |id| {
-            if (!app.world.hasFlag(id, "holdable")) {
-                try app.world.unsetFlag(id, "held");
-                continue;
-            }
-
             const held_data = app.world.matchComponents(id, struct{
                 update_transform: void,
                 translate: *glm.Vec2,
@@ -28,7 +23,7 @@ pub fn updateHeld(app: *App) !void {
                 camera: *EntityID,
             }) orelse continue;
 
-            var new_position = app.screenToCamera(held_data.camera.*, app.mouse);
+            var new_position = try app.screenToCamera(held_data.camera.*, app.mouse);
             new_position.addWith(held_data.hold_offset);
             held_data.translate.* = new_position;
             try app.world.setFlag(id, "update_transform");

@@ -23,7 +23,7 @@ pub fn findIntersections(app: *App) !void {
     var intersection_id: ?EntityID = null;
     const cameras = [_]EntityID{app.screen_camera, app.world_camera};
     for (cameras) |camera| {
-        if (findCameraIntersections(app, camera, find_list)) |id| {
+        if (findCameraIntersections(app, camera, find_list) catch continue) |id| {
             intersection_id = id;
 
             if (app.hovered) |previous_hovered| {
@@ -48,7 +48,7 @@ pub fn findIntersections(app: *App) !void {
     }
 }
 
-fn findCameraIntersections(app: *App, camera_id: EntityID, find_list: std.ArrayList(u64)) ?EntityID {
+fn findCameraIntersections(app: *App, camera_id: EntityID, find_list: std.ArrayList(u64)) !?EntityID {
     _ = find_list;
 
     var maybe_node = app.render_list.first;
@@ -59,7 +59,7 @@ fn findCameraIntersections(app: *App, camera_id: EntityID, find_list: std.ArrayL
         const item = app.world.matchComponents(id, CollideQuery) orelse continue;
         if (item.camera.* != camera_id) continue;
 
-        var point = app.screenToCamera(item.camera.*, app.mouse).vec4(0, 1);
+        var point = (try app.screenToCamera(item.camera.*, app.mouse)).vec4(0, 1);
         item.inverse_transform.mul4x1With(&point); // world to local
 
         if (point.vec2().len2() > item.collision_local_radius_sq.*) continue;

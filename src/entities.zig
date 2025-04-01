@@ -37,7 +37,7 @@ pub fn createNode(app: *App) !EntityID {
 		.primitive_type = primitives.circle.type,
 		.shader = default_shader,
 
-		.translate = app.screenToCamera(app.world_camera, app.mouse),
+		.translate = try app.screenToCamera(app.world_camera, app.mouse),
 		.rotate = @as(f32, 0),
 		.scale = glm.Vec2.one,
         .local_translate = glm.Vec2.zero,

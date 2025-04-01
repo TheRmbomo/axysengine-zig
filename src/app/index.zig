@@ -52,6 +52,7 @@ pub const App = struct {
 
 	window: Window,
 	screen_camera: EntityID,
+    zoom: i8 = 0,
 	world_camera: EntityID,
 
 	render_allocator: std.heap.MemoryPool(RenderNode),
@@ -119,14 +120,15 @@ pub const App = struct {
 
 		app.screen_camera = try app.world.newEntity(OrthoCamera{
 			.translate = .{
-				.x = -@as(f32, @floatFromInt(window.width)) / 2,
-				.y = @as(f32, @floatFromInt(window.height)) / 2,
+				.x = -@as(f32, @floatFromInt(window.width)) / 2.0,
+				.y = @as(f32, @floatFromInt(window.height)) / 2.0,
 			},
 			.scale = .{ .x = 1, .y = -1 },
-			.projection_scale = (glm.Vec2{
-				.x = @as(f32, @floatFromInt(window.width)) / 2,
-				.y = @as(f32, @floatFromInt(window.height)) / 2,
-			}).inverse(),
+
+			.projection_scale = glm.Vec2{
+				.x = 2.0/@as(f32, @floatFromInt(window.width)),
+				.y = 2.0/@as(f32, @floatFromInt(window.height)),
+            },
 		});
 
 		app.world_camera = try app.world.newEntity(OrthoCamera{
@@ -327,6 +329,38 @@ pub const App = struct {
 				}
 			},
 
+            .mouse_wheel => |event| {
+                const d_y: i8 = @truncate(if (event.direction == .flipped) -event.delta_y else event.delta_y);
+                if (app.zoom + d_y < -10 or app.zoom + d_y > 20) return;
+
+                app.zoom += d_y;
+
+                const mouse_world = try app.screenToCamera(app.world_camera, app.mouse);
+
+                const i_aspect = @as(f32, @floatFromInt(app.window.height))/@as(f32, @floatFromInt(app.window.width));
+                const sensitivity = 0.5;
+                const i_world_height = 1.0/(2.5 * @exp(@as(f32, @floatFromInt(-app.zoom)) * sensitivity));
+                const i_world_width = i_aspect * i_world_height;
+
+                try app.world.setComponent(app.world_camera, "projection_scale", glm.Vec2{
+                    .x = i_world_width,
+                    .y = i_world_height,
+                });
+
+                try app.world.setFlag(app.world_camera, "update_projection");
+                try systems.updateCamera(app, app.world_camera);
+
+                var mouse_offset = try app.screenToCamera(app.world_camera, app.mouse);
+                mouse_offset.subWith(&mouse_world);
+
+                const camera_translate = app.world.getComponent(app.world_camera, glm.Vec2, "translate")
+                    orelse return error.InvalidCamera;
+
+                camera_translate.*.addWith(&mouse_offset);
+                try app.world.setFlag(app.world_camera, "update_transform");
+                try app.world.setFlag(app.world_camera, "update_projection");
+            },
+
 			.audio_device_added,
 			.audio_device_removed,
 			.key_map_changed,
@@ -371,14 +405,17 @@ pub const App = struct {
         _ = app.world.remove(id);
     }
 
-	pub fn screenToCamera(app: *App, camera: EntityID, screen_point: glm.Vec2) glm.Vec2 {
+	pub fn screenToCamera(app: *App, camera: EntityID, screen_point: glm.Vec2) !glm.Vec2 {
 		var point4 = glm.Vec4{
 			.x = 2 * screen_point.x / @as(f32, @floatFromInt(app.window.width)) - 1,
 			.y = 1 - 2 * screen_point.y / @as(f32, @floatFromInt(app.window.height)),
 			.z = 0, .w = 1,
 		};
 
-		app.world.getComponent(camera, glm.Mat4, "inverse_view_projection_matrix").?.mul4x1With(&point4);
+        const ivpm = app.world.getComponent(camera, glm.Mat4, "inverse_view_projection_matrix")
+            orelse return error.InvalidCamera;
+
+        ivpm.mul4x1With(&point4);
 		return point4.vec2();
 	}
 

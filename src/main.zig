@@ -109,7 +109,7 @@ fn runApp(allocator: Allocator) !void {
 		try systems.updateLinks(&app);
 		systems.updateTransforms(&app);
 		// try springs.updateSprings(&app, dt_s);
-		try systems.updateCamera(&app);
+		try systems.updateCameras(&app);
 
 		try systems.findIntersections(&app);
 		try systems.updateHeld(&app);
@@ -125,11 +125,11 @@ fn leftDown(app: *App, _: sdl.MouseButtonEvent) !void {
         const selections = try app.world.queryIds(struct{selected: void}, null);
         defer selections.deinit();
 
-        for (selections.items) |id| hold(app, id);
-    } else hold(app, hovered_id);
+        for (selections.items) |id| try hold(app, id);
+    } else try hold(app, hovered_id);
 }
 
-fn hold(app: *App, id: EntityID) void {
+fn hold(app: *App, id: EntityID) !void {
     if (!app.world.hasFlag(id, "holdable")) return;
 
     app.world.setFlag(id, "held") catch return;
@@ -140,7 +140,7 @@ fn hold(app: *App, id: EntityID) void {
     }) orelse return;
 
     var offset = item_data.translate.*;
-    offset.subWith(&app.screenToCamera(item_data.camera.*, app.mouse));
+    offset.subWith(&try app.screenToCamera(item_data.camera.*, app.mouse));
     app.world.setComponent(id, "hold_offset", offset) catch {};
 
     const render_node = app.world.getComponent(id, *App.RenderNode, "render_node")
@@ -254,8 +254,8 @@ fn connectLink(app: *App, link_id: EntityID, node_id: EntityID) !void {
 }
 
 fn rightDrag(app: *App, _: sdl.MouseMotionEvent) !void {
-    const start = app.screenToCamera(app.world_camera, app.mouse_last_pressed_right.?.position);
-    var current = app.screenToCamera(app.world_camera, app.mouse);
+    const start = try app.screenToCamera(app.world_camera, app.mouse_last_pressed_right.?.position);
+    var current = try app.screenToCamera(app.world_camera, app.mouse);
     current.subWith(&start);
 
     const final = camera_position_on_right_click.add(&current);

@@ -2,6 +2,7 @@ const std = @import("std");
 
 const App = @import("../app/index.zig").App;
 const glm = @import("../glm/index.zig");
+const EntityID = @import("../ecs/world.zig").EntityID;
 
 pub const Depth = packed struct(u32) {
     depth: u24,
@@ -16,22 +17,28 @@ const UpdateCameraQuery = struct{
     inverse_view_projection_matrix: *glm.Mat4,
 };
 
-pub fn updateCamera(app: *App) !void {
+pub fn updateCameras(app: *App) !void {
     var query_list = try app.world.queryIds(UpdateCameraQuery, null);
     defer query_list.deinit();
 
-    for (query_list.items) |id| {
-        const camera = app.world.matchComponents(id, UpdateCameraQuery) orelse continue;
+    for (query_list.items) |id| updateCamera(app, id) catch |err| switch (err) {
+        error.InvalidCamera => continue,
+        else => return err
+    };
+}
 
-        var projection_matrix = camera.projection_scale.mat4Scale(1);
+pub fn updateCamera(app: *App, id: EntityID) !void {
+    const camera = app.world.matchComponents(id, UpdateCameraQuery)
+        orelse return error.InvalidCamera;
 
-        camera.view_projection_matrix.mulOf(
-            &projection_matrix,
-            camera.transform
-        );
+    var projection_matrix = camera.projection_scale.mat4Scale(1);
 
-        camera.inverse_view_projection_matrix.inverseOf(camera.view_projection_matrix);
+    camera.view_projection_matrix.mulOf(
+        &projection_matrix,
+        camera.transform
+    );
 
-        try app.world.unsetFlag(id, "update_projection");
-    }
+    camera.inverse_view_projection_matrix.inverseOf(camera.view_projection_matrix);
+
+    try app.world.unsetFlag(id, "update_projection");
 }

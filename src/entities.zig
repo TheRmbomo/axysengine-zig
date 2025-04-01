@@ -3,6 +3,7 @@ const std = @import("std");
 const App = @import("app/index.zig").App;
 const EntityID = @import("ecs/world.zig").EntityID;
 const primitives = @import("gl/primitives.zig");
+const geometry_module = @import("gl/geometry.zig");
 const glm = @import("glm/index.zig");
 const shader_map = @import("main.zig").shader_map;
 
@@ -24,8 +25,8 @@ pub fn createNode(app: *App) !EntityID {
 
 	const node = try app.world.newEntity(.{
         .node = &node_node_ptr.data,
-		.expandable = {},
 		.holdable = {},
+        .selectable = {},
 
 		.collides = {},
 		.collision_local_radius_sq = @as(f32, 0.25),
@@ -36,10 +37,10 @@ pub fn createNode(app: *App) !EntityID {
 		.primitive_type = primitives.circle.type,
 		.shader = default_shader,
 
-        .local_translate = glm.Vec2.zero,
 		.translate = app.screenToCamera(app.world_camera, app.mouse),
 		.rotate = @as(f32, 0),
 		.scale = glm.Vec2.one,
+        .local_translate = glm.Vec2.zero,
 		.transform = glm.Mat4.identity,
 		.inverse_transform = glm.Mat4.identity,
 		.update_transform = {},
@@ -165,10 +166,10 @@ pub fn createSquare(app: *App, local_translate: glm.Vec2, translate: glm.Vec2, c
 		.geometry = square_geometry,
 		.shader = default_shader,
 
-		.local_translate = local_translate,
 		.translate = translate,
         .rotate = @as(f32, 0),
 		.scale = glm.Vec2{ .x = 10, .y = 10 },
+		.local_translate = local_translate,
 		.transform = glm.Mat4.identity,
 		.inverse_transform = glm.Mat4.identity,
 		.update_transform = {},
@@ -180,4 +181,32 @@ pub fn createSquare(app: *App, local_translate: glm.Vec2, translate: glm.Vec2, c
     errdefer _ = app.world.remove(square);
 
     try app.prependRenderNode(square);
+}
+
+pub fn createShape(app: *App, primitive: primitives.Primitive, translate: glm.Vec2, color: glm.Vec3) !void {
+    const geometry = try geometry_module.createGeometry(app.world.allocator, primitive);
+    errdefer geometry.deinit(app.world.allocator);
+
+	const default_shader = app.shader_map.get("default")
+        orelse return error.MissingShader;
+
+	const shape = try app.world.newEntity(.{
+		.camera = app.world_camera,
+		.color = color,
+		.geometry = geometry,
+		.primitive_type = primitive.type,
+		.shader = default_shader,
+
+		.translate = translate,
+        .rotate = @as(f32, 0),
+		.scale = glm.Vec2{ .x = 1, .y = 1 },
+		.local_translate = glm.Vec2.zero,
+		.transform = glm.Mat4.identity,
+		.inverse_transform = glm.Mat4.identity,
+		.update_transform = {},
+
+	});
+    errdefer _ = app.world.remove(shape);
+
+    try app.prependRenderNode(shape);
 }

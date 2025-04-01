@@ -131,6 +131,9 @@ pub const Vec3 = struct {
 	pub const red = _x;
 	pub const green = _y;
 	pub const blue = _z;
+	pub const cyan = Vec3{ .x = 0, .y = 1, .z = 1 };
+	pub const yellow = Vec3{ .x = 1, .y = 1, .z = 0 };
+	pub const magenta = Vec3{ .x = 1, .y = 0, .z = 1 };
 
 	pub inline fn toArray(v: @This()) [3]f32 { return .{ v.x, v.y, v.z }; }
 };

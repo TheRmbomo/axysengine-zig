@@ -83,6 +83,7 @@ fn runApp(allocator: Allocator) !void {
     _ = try app.registerGeometry("rectangle", primitives.rectangle);
     _ = try app.registerGeometry("circle", primitives.circle);
     _ = try app.registerGeometry("arrow", primitives.arrow);
+    _ = try app.registerGeometry("selection", primitives.selection);
 
 	try entities.createSquare(&app, .{ .x = 0.5, .y = 0.5 }, .{ .x = 10, .y = 10 }, .white);
 	try entities.createSquare(&app, .{ .x = -0.5, .y = 0.5 }, .{
@@ -103,6 +104,8 @@ fn runApp(allocator: Allocator) !void {
 		const dt = timer.lap();
 		// const dt_s = @as(f32, @floatFromInt(dt))/std.time.ns_per_s;
 
+		app.update(dt);
+
 		try systems.updateLinks(&app);
 		systems.updateTransforms(&app);
 		// try springs.updateSprings(&app, dt_s);
@@ -112,33 +115,39 @@ fn runApp(allocator: Allocator) !void {
 		try systems.updateHeld(&app);
 
 		try systems.render(&app);
-
-		app.update(dt);
 	}
 }
 
 fn leftDown(app: *App, _: sdl.MouseButtonEvent) !void {
-    if (app.hovered) |hovered_id| if (app.world.matchComponents(hovered_id, struct{
-		holdable: void,
-	})) |_| {
-        if (app.world.hasFlag(hovered_id, "held")) return;
+    const hovered_id = app.hovered orelse return;
 
-		try app.world.setFlag(hovered_id, "held");
+    if (app.world.hasFlag(hovered_id, "selected")) {
+        const selections = try app.world.queryIds(struct{selected: void}, null);
+        defer selections.deinit();
 
-		if (app.world.matchComponents(hovered_id, struct{
-			translate: *glm.Vec2,
-			camera: *EntityID,
-		})) |item_data| {
-			var offset = item_data.translate.*;
-			offset.subWith(&app.screenToCamera(item_data.camera.*, app.mouse));
-			try app.world.setComponent(hovered_id, "hold_offset", offset);
-		}
+        for (selections.items) |id| hold(app, id);
+    } else hold(app, hovered_id);
+}
 
-        if (app.world.getComponent(hovered_id, *App.RenderNode, "render_node")) |render_node| {
-            app.render_list.remove(render_node.*);
-            app.render_list.prepend(render_node.*);
-        }
-    };
+fn hold(app: *App, id: EntityID) void {
+    if (!app.world.hasFlag(id, "holdable")) return;
+
+    app.world.setFlag(id, "held") catch return;
+
+    const item_data = app.world.matchComponents(id, struct{
+        translate: *glm.Vec2,
+        camera: *EntityID,
+    }) orelse return;
+
+    var offset = item_data.translate.*;
+    offset.subWith(&app.screenToCamera(item_data.camera.*, app.mouse));
+    app.world.setComponent(id, "hold_offset", offset) catch {};
+
+    const render_node = app.world.getComponent(id, *App.RenderNode, "render_node")
+        orelse return;
+
+    app.render_list.remove(render_node.*);
+    app.render_list.prepend(render_node.*);
 }
 
 fn leftUp(app: *App, _: sdl.MouseButtonEvent) !void {
@@ -153,13 +162,32 @@ fn leftUp(app: *App, _: sdl.MouseButtonEvent) !void {
 
 var camera_position_on_right_click: glm.Vec2 = .zero;
 
-fn leftClick(_: *App, _: sdl.MouseButtonEvent) !void {
-	// if (app.world.querySingle(systems.HoveredQuery, null)) |hovered| {
-    //     if (!app.world.hasFlag(hovered.id, "expandable")) return;
+fn leftClick(app: *App, _: sdl.MouseButtonEvent) !void {
+    const mods = sdl.getModState();
+    const ctrl = (
+        mods.storage & (
+            @intFromEnum(sdl.KeyModifierBit.left_control)
+            | @intFromEnum(sdl.KeyModifierBit.right_control)
+        )
+    ) != 0;
 
-		// try systems.startCameraInterpolation(app, hovered.id, app.screen_camera);
-		// try ui.changeCameras(app, hovered.id, app.screen_camera);
-	// }
+    if (app.hovered) |hovered_id| {
+        _ = app.world.matchComponents(hovered_id, struct{
+            selectable: void,
+        }) orelse return;
+
+        if (!ctrl) {
+            const selections = try app.world.queryIds(struct{selected: void}, null);
+            defer selections.deinit();
+            for (selections.items) |id| app.world.unsetFlag(id, "selected") catch continue;
+        }
+
+        try app.world.setFlag(hovered_id, "selected");
+    } else if (!ctrl) {
+        const selections = try app.world.queryIds(struct{selected: void}, null);
+        defer selections.deinit();
+        for (selections.items) |id| app.world.unsetFlag(id, "selected") catch continue;
+    }
 }
 
 fn rightDown(app: *App, _: sdl.MouseButtonEvent) !void {

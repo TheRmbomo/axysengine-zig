@@ -9,12 +9,14 @@ pub const AABB = struct {
 
 	pub fn fromPrimitive(allocator: std.mem.Allocator, primitive: Primitive) !AABB {
 		const dimensions = primitive.dimensions;
-		const data = primitive.data;
+		const data = primitive.position;
 
 		std.debug.assert(data.len > 0);
 		std.debug.assert(data.len % dimensions == 0);
 
 		const aabb = try allocator.alloc(f32, 2*dimensions);
+        errdefer allocator.free(aabb);
+
 		for (0..dimensions) |d| {
 			aabb[d*2 + 0] = std.math.inf(f32);
 			aabb[d*2 + 1] = -std.math.inf(f32);
@@ -53,7 +55,7 @@ pub fn createGeometry(allocator: std.mem.Allocator, primitive: Primitive) !Geome
 	const vao = gl.createVertexArray();
 
 	gl.bindBuffer(buffer, .array_buffer);
-	gl.bufferData(.array_buffer, f32, primitive.data, primitive.usage);
+	gl.bufferData(.array_buffer, f32, primitive.position, primitive.usage);
 
 	gl.bindVertexArray(vao);
 	gl.enableVertexAttribArray(0);
@@ -62,7 +64,7 @@ pub fn createGeometry(allocator: std.mem.Allocator, primitive: Primitive) !Geome
 	return .{
 		.buffer = buffer,
 		.vao = vao,
-		.vertices = primitive.data.len / primitive.dimensions,
+		.vertices = primitive.position.len / primitive.dimensions,
 		.aabb = try AABB.fromPrimitive(allocator, primitive),
 	};
 }

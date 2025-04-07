@@ -9,6 +9,8 @@ pub fn init(width: usize, height: usize)!struct { sdl.Window, ?*anyopaque } {
 		.audio = true,
 	});
 
+    try sdl.ttf.init();
+
     _ = sdl.c.SDL_GL_SetAttribute(sdl.c.SDL_GL_MULTISAMPLEBUFFERS, 1);
     _ = sdl.c.SDL_GL_SetAttribute(sdl.c.SDL_GL_MULTISAMPLESAMPLES, 8);
 	_ = sdl.c.SDL_GL_SetSwapInterval(@as(c_int, 0));
@@ -24,7 +26,14 @@ pub fn init(width: usize, height: usize)!struct { sdl.Window, ?*anyopaque } {
 
 	try gl.loadExtensions(void, getProcAddress);
 	gl.clearColor(0x.1, 0x.1, 0x.1, 0x1);
+
+    gl.enable(.blend);
+    gl.blendFunc(.src_alpha, .one_minus_src_alpha);
+    gl.blendEquation(.add);
+
 	gl.enable(.depth_test);
+    gl.depthFunc(.less);
+
     gl.enable(.multisample);
 
 	return .{window, context};

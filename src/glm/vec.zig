@@ -11,23 +11,27 @@ pub const Vec2 = struct {
 	pub const _x = Vec2{ .x = 1, .y = 0 };
 	pub const _y = Vec2{ .x = 0, .y = 1 };
 
-	pub fn vec4(self: *const @This(), z: f32, w: f32) Vec4 {
+	pub fn vec3(self: @This(), z: f32) Vec3 {
+		return Vec3{ .x = self.x, .y = self.y, .z = z };
+	}
+
+	pub fn vec4(self: @This(), z: f32, w: f32) Vec4 {
 		return Vec4{ .x = self.x, .y = self.y, .z = z, .w = w };
 	}
 
-	pub fn mat4Translate(self: *const @This(), z: f32) Mat4 {
+	pub fn mat4Translate(self: @This(), z: f32) Mat4 {
 		return Mat4.translate(self.x, self.y, z);
 	}
 
-	pub fn mat4Scale(self: *const @This(), z: f32) Mat4 {
+	pub fn mat4Scale(self: @This(), z: f32) Mat4 {
 		return Mat4.scale(self.x, self.y, z);
 	}
 
-	pub fn len(self: *const @This()) f32 {
+	pub fn len(self: @This()) f32 {
 		return std.math.sqrt(self.len2());
 	}
 
-	pub fn len2(self: *const @This()) f32 {
+	pub fn len2(self: @This()) f32 {
 		return self.x*self.x + self.y*self.y;
 	}
 
@@ -136,6 +140,22 @@ pub const Vec3 = struct {
 	pub const magenta = Vec3{ .x = 1, .y = 0, .z = 1 };
 
 	pub inline fn toArray(v: @This()) [3]f32 { return .{ v.x, v.y, v.z }; }
+
+	pub fn vec2(self: @This()) Vec2 {
+		return Vec2{ .x = self.x, .y = self.y };
+	}
+
+	pub fn vec4(self: @This(), w: f32) Vec4 {
+		return Vec4{ .x = self.x, .y = self.y, .z = self.z, .w = w };
+	}
+
+	pub fn mat4Translate(self: @This()) Mat4 {
+		return Mat4.translate(self.x, self.y, self.z);
+	}
+
+	pub fn mat4Scale(self: @This()) Mat4 {
+		return Mat4.scale(self.x, self.y, self.z);
+	}
 };
 
 pub const Vec4 = struct {
@@ -152,9 +172,9 @@ pub const Vec4 = struct {
 
 	pub inline fn toArray(v: @This()) [4]f32 { return .{ v.x, v.y, v.z, v.w }; }
 
-	pub fn vec2(v: Vec4) Vec2 { return .{ .x = v.x, .y = v.y }; }
+	pub fn vec2(v: @This()) Vec2 { return .{ .x = v.x, .y = v.y }; }
 
-	pub fn len2(self: *const @This()) f32 {
+	pub fn len2(self: @This()) f32 {
 		return self.x*self.x + self.y*self.y + self.z*self.z + self.w*self.w;
 	}
 

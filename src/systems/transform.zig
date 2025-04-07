@@ -5,7 +5,7 @@ const EntityID = @import("../ecs/world.zig").EntityID;
 const glm = @import("../glm/index.zig");
 
 const TransformQuery = struct{
-    translate: *const glm.Vec2,
+    translate: *const glm.Vec3,
     rotate: *const f32,
     scale: *const glm.Vec2,
     local_translate: *const glm.Vec2,
@@ -21,7 +21,7 @@ pub fn updateTransforms(app: *App) void {
     for (query_list.items) |id| {
         const item = app.world.matchComponents(id, TransformQuery) orelse continue;
 
-        item.transform.* = item.translate.mat4Translate(0);
+        item.transform.* = item.translate.mat4Translate();
         item.transform.mulWith(&glm.Mat4.rotate(item.rotate.*));
         item.transform.mulWith(&item.scale.mat4Scale(1));
         item.transform.mulWith(&item.local_translate.mat4Translate(0));

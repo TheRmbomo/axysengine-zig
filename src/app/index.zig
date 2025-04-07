@@ -1,4 +1,5 @@
 const std = @import("std");
+const Allocator = std.mem.Allocator;
 
 const gl = @import("gl");
 const sdl = @import("sdl2");
@@ -6,14 +7,14 @@ const sdl = @import("sdl2");
 const World = @import("../ecs/world.zig").World;
 const EntityID = @import("../ecs/world.zig").EntityID;
 const Geometry = @import("../gl/geometry.zig").Geometry;
-const Shader = @import("../gl/shader.zig").Shader;
 const createGeometry = @import("../gl/geometry.zig").createGeometry;
 const Primitive = @import("../gl/primitives.zig").Primitive;
+const shd = @import("../gl/shader.zig");
+const Shader = @import("../gl/shader.zig").Shader;
 const glm = @import("../glm/index.zig");
 const systems = @import("../systems/index.zig");
-
-const node_module = @import("node.zig");
 const link_module = @import("link.zig");
+const node_module = @import("node.zig");
 
 pub const Window = struct{
 	width: i32,
@@ -22,7 +23,7 @@ pub const Window = struct{
 };
 
 pub const OrthoCamera = struct{
-	translate: glm.Vec2 = .zero,
+	translate: glm.Vec3 = .zero,
     rotate: f32 = 0,
 	scale: glm.Vec2 = .one,
     local_translate: glm.Vec2 = .zero,
@@ -48,6 +49,7 @@ pub const LastPressed = struct{
 
 pub const App = struct {
 	running: bool = true,
+    allocator: Allocator,
 	world: World,
 
 	window: Window,
@@ -55,11 +57,15 @@ pub const App = struct {
     zoom: i8 = 0,
 	world_camera: EntityID,
 
+    // Anything outside [1,-1] is out of range
+    depth: f32 = 1,
 	render_allocator: std.heap.MemoryPool(RenderNode),
 	render_list: std.DoublyLinkedList(u64) = .{},
+    transparency_sentinel: *RenderNode,
 
-    geometry_map: std.StringHashMapUnmanaged(Geometry) = .empty,
     shader_map: std.StringHashMapUnmanaged(Shader) = .empty,
+    geometry_map: std.StringHashMapUnmanaged(Geometry) = .empty,
+    font_map: std.StringHashMapUnmanaged(sdl.ttf.Font) = .empty,
 
 	mouse: glm.Vec2,
 	mouse_last_pressed_left: ?LastPressed = null,
@@ -104,12 +110,14 @@ pub const App = struct {
         const link_allocator: std.heap.MemoryPool(link_module.Link) = .init(allocator);
 
 		var app = App{
+            .allocator = allocator,
 			.world = try .init(allocator),
 			.mouse = .zero,
 			.window = window,
 			.screen_camera = undefined,
 			.world_camera = undefined,
 			.render_allocator = .init(allocator),
+            .transparency_sentinel = undefined,
 
             .node_node_allocator = node_node_allocator,
             .nodes = .{},
@@ -120,8 +128,9 @@ pub const App = struct {
 
 		app.screen_camera = try app.world.newEntity(OrthoCamera{
 			.translate = .{
-				.x = -@as(f32, @floatFromInt(window.width)) / 2.0,
-				.y = @as(f32, @floatFromInt(window.height)) / 2.0,
+				.x = -@as(f32, @floatFromInt(window.width))/2.0,
+				.y = @as(f32, @floatFromInt(window.height))/2.0,
+                .z = 0,
 			},
 			.scale = .{ .x = 1, .y = -1 },
 
@@ -135,8 +144,30 @@ pub const App = struct {
 			.projection_scale = glm.Vec2{ .x = 1.0/world_width, .y = 1.0/world_height },
 		});
 
+        const transparency_sentinel_render_node: *App.RenderNode = try app.render_allocator.create();
+        const transparency_sentinel = try app.world.newEntity(.{
+            .render_node = transparency_sentinel_render_node,
+        });
+        transparency_sentinel_render_node.* = .{ .data = transparency_sentinel };
+        app.render_list.append(transparency_sentinel_render_node);
+        app.transparency_sentinel = transparency_sentinel_render_node;
+
 		return app;
 	}
+
+    pub fn registerShader(app: *App, key: []const u8, shader: Shader) !void {
+        try app.shader_map.put(app.allocator, key, shader);
+    }
+
+    pub fn registerGeometry(app: *App, key: []const u8, primitive: Primitive) !void {
+        const geometry = try createGeometry(app.allocator, primitive);
+        try app.geometry_map.put(app.allocator, key, geometry);
+    }
+
+    pub fn registerFont(app: *App, key: []const u8, comptime file: [:0]const u8, size: usize) !void {
+        const font = try sdl.ttf.openFont(file, @intCast(size));
+        try app.font_map.put(app.allocator, key, font);
+    }
 
 	pub fn deinit(app: *App) void {
 		app.world.deinit();
@@ -144,25 +175,16 @@ pub const App = struct {
 
         var geometry_iter = app.geometry_map.valueIterator();
         while (geometry_iter.next()) |geometry| {
-            geometry.deinit(app.world.allocator);
+            geometry.deinit(app.allocator);
         }
 
-        app.geometry_map.deinit(app.world.allocator);
-        app.shader_map.deinit(app.world.allocator);
+        app.geometry_map.deinit(app.allocator);
+        app.shader_map.deinit(app.allocator);
+        app.font_map.deinit(app.allocator);
         app.node_node_allocator.deinit();
         app.link_end_node_allocator.deinit();
         app.link_allocator.deinit();
 	}
-
-    pub fn registerShader(app: *App, key: []const u8, shader: Shader) !void {
-        try app.shader_map.put(app.world.allocator, key, shader);
-    }
-
-    pub fn registerGeometry(app: *App, key: []const u8, primitive: Primitive) !Geometry {
-        const geometry = try createGeometry(app.world.allocator, primitive);
-        try app.geometry_map.put(app.world.allocator, key, geometry);
-        return geometry;
-    }
 
 	pub fn update(app: *App, _: u64) void {
 		// const f_dt: f32 = @floatFromInt(dt);
@@ -353,10 +375,12 @@ pub const App = struct {
                 var mouse_offset = try app.screenToCamera(app.world_camera, app.mouse);
                 mouse_offset.subWith(&mouse_world);
 
-                const camera_translate = app.world.getComponent(app.world_camera, glm.Vec2, "translate")
+                const camera_translate = app.world.getComponent(app.world_camera, glm.Vec3, "translate")
                     orelse return error.InvalidCamera;
 
-                camera_translate.*.addWith(&mouse_offset);
+                camera_translate.x += mouse_offset.x;
+                camera_translate.y += mouse_offset.y;
+
                 try app.world.setFlag(app.world_camera, "update_transform");
                 try app.world.setFlag(app.world_camera, "update_projection");
             },
@@ -397,10 +421,9 @@ pub const App = struct {
             link.destroy(&app.link_end_node_allocator, &app.link_allocator);
         }
 
-        if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| {
-            app.render_list.remove(render_node.*);
-            app.render_allocator.destroy(render_node.*);
-        }
+        if (app.world.getComponent(id, sdl.Surface, "text")) |text| text.destroy();
+        if (app.world.getComponent(id, gl.Texture, "texture")) |texture| texture.delete();
+        if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| app.destroyRenderNode(render_node.*);
 
         _ = app.world.remove(id);
     }
@@ -419,8 +442,21 @@ pub const App = struct {
 		return point4.vec2();
 	}
 
+    pub fn newDepth(app: *App) f32 {
+        app.depth -= 4 * std.math.floatEps(f32);
+        // Re-normalize depths at 0
+        return app.depth;
+    }
+
+    pub fn destroyRenderNode(app: *App, node: *App.RenderNode) void {
+        app.render_list.remove(node);
+        app.render_allocator.destroy(node);
+    }
+
     pub fn prependRenderNode(app: *App, id: EntityID) !void {
         const render_node: *App.RenderNode = try app.render_allocator.create();
+        errdefer app.render_allocator.destroy(render_node);
+
         try app.world.setComponent(id, "render_node", render_node);
         render_node.* = .{ .data = id };
         app.render_list.prepend(render_node);
@@ -428,6 +464,26 @@ pub const App = struct {
 
     pub fn appendRenderNode(app: *App, id: EntityID) !void {
         const render_node: *App.RenderNode = try app.render_allocator.create();
+        errdefer app.render_allocator.destroy(render_node);
+
+        try app.world.setComponent(id, "render_node", render_node);
+        render_node.* = .{ .data = id };
+        app.render_list.insertBefore(app.transparency_sentinel, render_node);
+    }
+
+    pub fn prependTransparentRenderNode(app: *App, id: EntityID) !void {
+        const render_node: *App.RenderNode = try app.render_allocator.create();
+        errdefer app.render_allocator.destroy(render_node);
+
+        try app.world.setComponent(id, "render_node", render_node);
+        render_node.* = .{ .data = id };
+        app.render_list.insertAfter(app.transparency_sentinel, render_node);
+    }
+
+    pub fn appendTransparentRenderNode(app: *App, id: EntityID) !void {
+        const render_node: *App.RenderNode = try app.render_allocator.create();
+        errdefer app.render_allocator.destroy(render_node);
+
         try app.world.setComponent(id, "render_node", render_node);
         render_node.* = .{ .data = id };
         app.render_list.append(render_node);

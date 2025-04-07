@@ -23,99 +23,146 @@ const Link = @import("app/link.zig");
 const Window = @import("app/index.zig").Window;
 
 pub fn main() !void {
-	var gpa = std.heap.GeneralPurposeAllocator(.{}){};
-	const allocator = gpa.allocator();
+    var gpa = std.heap.GeneralPurposeAllocator(.{}){};
+    const allocator = gpa.allocator();
     try runApp(allocator);
 }
 
 fn runApp(allocator: Allocator) !void {
-	const window_width, const window_height = .{1280, 720};
+    const window_width, const window_height = .{1280, 720};
 
-	const window, const context = try init(window_width, window_height);
-	defer sdl.quit();
-	defer window.destroy();
-	defer sdl.c.SDL_GL_DeleteContext(context);
+    const window, const sdl_context = try init(window_width, window_height);
+    defer sdl.quit();
+    defer sdl.ttf.quit();
+    defer window.destroy();
+    defer sdl.c.SDL_GL_DeleteContext(sdl_context);
 
-	var app = try App.init(allocator, .{
-		.width = @as(i32, window_width),
-		.height = @as(i32, window_height),
-		.sdl_id = window,
-	});
-	defer app.deinit();
-	
-	app.onLeftDown = leftDown;
-	app.onLeftUp = leftUp;
-	app.onLeftCick = leftClick;
-	app.onRightDown = rightDown;
-	app.onRightClick = rightClick;
+    var app = try App.init(allocator, .{
+        .width = @as(i32, window_width),
+        .height = @as(i32, window_height),
+        .sdl_id = window,
+    });
+    defer app.deinit();
 
-	app.onRightDrag = rightDrag;
-	// app.onMouseMove = mouseMove;
+    app.onLeftDown = leftDown;
+    app.onLeftUp = leftUp;
+    app.onLeftCick = leftClick;
+    app.onRightDown = rightDown;
+    app.onRightClick = rightClick;
 
-	// app.window = try app.world.newEntity(Window{
-		// .width = @as(i32, window_width),
-		// .height = @as(i32, window_height),
-		// .window = window,
-	// });
+    app.onRightDrag = rightDrag;
 
-	// var window_node = App.WindowNode{ .data = window_entity };
-	// app.window.prepend(&window_node);
+    // app.onMouseMove = mouseMove;
 
-	const vertex = try shd.compile(shd.default_vertex, .vertex, allocator);
-	const fragment = try shd.compile(shd.default_fragment, .fragment, allocator);
+    try app.registerFont("default", "assets/sesame-futura.ttf", 63);
 
-	const default_program = gl.createProgram();
-	gl.attachShader(default_program, vertex);
-	gl.attachShader(default_program, fragment);
-	gl.linkProgram(default_program);
+    const default_program = gl.createProgram();
+    gl.attachShader(default_program, try shd.compile(shd.default_vertex, .vertex, allocator));
+    gl.attachShader(default_program, try shd.compile(shd.default_fragment, .fragment, allocator));
+    gl.linkProgram(default_program);
 
-	const default_shader = Shader{
-		.program = default_program,
-		.locations = &[_]?u32{
-			gl.getUniformLocation(default_program, "u_mvp"),
-			gl.getUniformLocation(default_program, "u_color"),
-		},
-	};
+    const default_shader = Shader{
+        .program = default_program,
+        .locations = &[_]?u32{
+            gl.getUniformLocation(default_program, "u_mvp"),
+            gl.getUniformLocation(default_program, "u_color"),
+        },
+        .load = struct {
+            pub fn load(
+                ctx: Shader.Context,
+                _app: *const App, shader: *const Shader, id: EntityID, transform: *const glm.Mat4,
+            ) !void {
+                const camera_id = _app.world.getComponent(id, EntityID, "camera")
+                    orelse return error.InvalidItem;
+
+                const camera = _app.world.matchComponents(camera_id.*, struct{
+                    view_projection_matrix: *glm.Mat4,
+                }) orelse return error.InvalidCamera;
+
+                camera.view_projection_matrix.mul(transform).load(shader.locations[0]);
+
+                if (ctx.get("color")) |color_ptr| {
+                    const color: *const glm.Vec3 = @ptrCast(@alignCast(color_ptr));
+                    gl.uniform3fv(shader.locations[1], &[_][3]f32{ color.toArray() });
+                }
+            }
+        }.load,
+    };
 
     try app.registerShader("default", default_shader);
 
-    _ = try app.registerGeometry("square", primitives.square);
-    _ = try app.registerGeometry("rectangle", primitives.rectangle);
-    _ = try app.registerGeometry("circle", primitives.circle);
-    _ = try app.registerGeometry("arrow", primitives.arrow);
-    _ = try app.registerGeometry("selection", primitives.selection);
+    const texture_program = gl.createProgram();
+    gl.attachShader(texture_program, try shd.compile(shd.texture_vertex, .vertex, allocator));
+    gl.attachShader(texture_program, try shd.compile(shd.texture_fragment, .fragment, allocator));
+    gl.linkProgram(texture_program);
 
-	try entities.createSquare(&app, .{ .x = 0.5, .y = 0.5 }, .{ .x = 10, .y = 10 }, .white);
-	try entities.createSquare(&app, .{ .x = -0.5, .y = 0.5 }, .{
-		.x = @as(f32, @floatFromInt(window_width)) - 10,
-		.y = 10,
-	}, .green);
-	try entities.createSquare(&app, .{ .x = -0.5, .y = -0.5 }, .{
-		.x = @as(f32, @floatFromInt(window_width)) - 10,
-		.y = @as(f32, @floatFromInt(window_height)) - 10,
-	}, .blue);
-	try entities.createSquare(&app, .{ .x = 0.5, .y = -0.5 }, .{
-		.x = 10,
-		.y = @as(f32, @floatFromInt(window_height)) - 10
-	}, .red);
+    const texture_shader = Shader{
+        .program = texture_program,
+        .locations = &[_]?u32{
+            gl.getUniformLocation(texture_program, "u_mvp"),
+            gl.getUniformLocation(texture_program, "u_tex"),
+        },
+        .load = struct {
+            pub fn load(
+                _: Shader.Context,
+                _app: *const App, shader: *const Shader, id: EntityID, transform: *const glm.Mat4,
+            ) !void {
+                const camera_id = _app.world.getComponent(id, EntityID, "camera")
+                    orelse return error.InvalidItem;
 
-	var timer = try std.time.Timer.start();
-	while (app.running) {
-		const dt = timer.lap();
-		// const dt_s = @as(f32, @floatFromInt(dt))/std.time.ns_per_s;
+                const camera = _app.world.matchComponents(camera_id.*, struct{
+                    view_projection_matrix: *glm.Mat4,
+                }) orelse return error.InvalidCamera;
 
-		app.update(dt);
+                camera.view_projection_matrix.mul(transform).load(shader.locations[0]);
 
-		try systems.updateLinks(&app);
-		systems.updateTransforms(&app);
-		// try springs.updateSprings(&app, dt_s);
-		try systems.updateCameras(&app);
+                const texture = _app.world.getComponent(id, gl.Texture, "texture")
+                    orelse return;
 
-		try systems.findIntersections(&app);
-		try systems.updateHeld(&app);
+                gl.bindTexture(texture.*, .@"2d");
+            }
+        }.load,
+    };
 
-		try systems.render(&app);
-	}
+    try app.registerShader("texture", texture_shader);
+
+    try app.registerGeometry("square", primitives.square);
+    try app.registerGeometry("square_lines", primitives.square_lines);
+    try app.registerGeometry("circle", primitives.circle);
+    try app.registerGeometry("arrow", primitives.arrow);
+    try app.registerGeometry("selection", primitives.selection);
+
+    try entities.createSquare(&app, .{ .x = 0.5, .y = 0.5 }, .{ .x = 10, .y = 10 }, .white);
+    try entities.createSquare(&app, .{ .x = -0.5, .y = 0.5 }, .{
+        .x = @as(f32, @floatFromInt(window_width)) - 10,
+        .y = 10,
+    }, .green);
+    try entities.createSquare(&app, .{ .x = -0.5, .y = -0.5 }, .{
+        .x = @as(f32, @floatFromInt(window_width)) - 10,
+        .y = @as(f32, @floatFromInt(window_height)) - 10,
+    }, .blue);
+    try entities.createSquare(&app, .{ .x = 0.5, .y = -0.5 }, .{
+        .x = 10,
+        .y = @as(f32, @floatFromInt(window_height)) - 10
+    }, .red);
+
+    var timer = try std.time.Timer.start();
+    while (app.running) {
+        const dt = timer.lap();
+        // const dt_s = @as(f32, @floatFromInt(dt))/std.time.ns_per_s;
+
+        app.update(dt);
+
+        try systems.updateLinks(&app);
+        systems.updateTransforms(&app);
+        // try springs.updateSprings(&app, dt_s);
+        try systems.updateCameras(&app);
+
+        try systems.findIntersections(&app);
+        try systems.updateHeld(&app);
+
+        try systems.render(&app);
+    }
 }
 
 fn leftDown(app: *App, _: sdl.MouseButtonEvent) !void {
@@ -135,12 +182,16 @@ fn hold(app: *App, id: EntityID) !void {
     app.world.setFlag(id, "held") catch return;
 
     const item_data = app.world.matchComponents(id, struct{
-        translate: *glm.Vec2,
+        translate: *glm.Vec3,
         camera: *EntityID,
     }) orelse return;
 
-    var offset = item_data.translate.*;
+    item_data.translate.z = app.newDepth();
+    
+    var offset = item_data.translate.vec2();
     offset.subWith(&try app.screenToCamera(item_data.camera.*, app.mouse));
+
+    app.world.setFlag(id, "update_transform") catch {};
     app.world.setComponent(id, "hold_offset", offset) catch {};
 
     const render_node = app.world.getComponent(id, *App.RenderNode, "render_node")
@@ -151,13 +202,13 @@ fn hold(app: *App, id: EntityID) !void {
 }
 
 fn leftUp(app: *App, _: sdl.MouseButtonEvent) !void {
-	var held_query_list = try app.world.query(systems.HeldQuery, null);
-	defer held_query_list.deinit();
+    var held_query_list = try app.world.query(systems.HeldQuery, null);
+    defer held_query_list.deinit();
 
-	for (held_query_list.items) |held| {
-		try app.world.unsetFlag(held.id, "held");
-		try app.world.removeComponent(held.id, glm.Vec2, "hold_offset");
-	}
+    for (held_query_list.items) |held| {
+        try app.world.unsetFlag(held.id, "held");
+        try app.world.removeComponent(held.id, glm.Vec2, "hold_offset");
+    }
 }
 
 var camera_position_on_right_click: glm.Vec2 = .zero;
@@ -177,9 +228,14 @@ fn leftClick(app: *App, _: sdl.MouseButtonEvent) !void {
         }) orelse return;
 
         if (!ctrl) {
-            const selections = try app.world.queryIds(struct{selected: void}, null);
-            defer selections.deinit();
-            for (selections.items) |id| app.world.unsetFlag(id, "selected") catch continue;
+            if (app.active_link) |active_link_id| {
+                try connectLink(app, active_link_id, hovered_id);
+                return;
+            } else {
+                const selections = try app.world.queryIds(struct{selected: void}, null);
+                defer selections.deinit();
+                for (selections.items) |id| app.world.unsetFlag(id, "selected") catch continue;
+            }
         }
 
         try app.world.setFlag(hovered_id, "selected");
@@ -191,14 +247,16 @@ fn leftClick(app: *App, _: sdl.MouseButtonEvent) !void {
 }
 
 fn rightDown(app: *App, _: sdl.MouseButtonEvent) !void {
-	camera_position_on_right_click = app.world.getComponent(app.world_camera, glm.Vec2, "translate").?.*;
+    const translate = app.world.getComponent(app.world_camera, glm.Vec3, "translate")
+        orelse return error.InvalidCamera;
+    camera_position_on_right_click = translate.vec2();
 }
 
 fn rightClick(app: *App, _: sdl.MouseButtonEvent) !void {
-	if (app.hovered) |hovered_id| {
+    if (app.hovered) |hovered_id| {
         if (app.active_link) |active_link_id| {
             try connectLink(app, active_link_id, hovered_id);
-        } else try entities.createLink(app, hovered_id);
+        } else try entities.createActiveLink(app, hovered_id);
     } else {
         const node_id = try entities.createNode(app);
         if (app.active_link) |active_link_id| {
@@ -259,7 +317,7 @@ fn rightDrag(app: *App, _: sdl.MouseMotionEvent) !void {
     current.subWith(&start);
 
     const final = camera_position_on_right_click.add(&current);
-    try app.world.setComponent(app.world_camera, "translate", final);
+    try app.world.setComponent(app.world_camera, "translate", final.vec3(0));
     try app.world.setFlag(app.world_camera, "update_transform");
     try app.world.setFlag(app.world_camera, "update_projection");
 }

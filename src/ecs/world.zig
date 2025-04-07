@@ -546,7 +546,7 @@ pub const World = struct {
 	}
 
 	pub fn getComponent(
-		world: *World, entity: EntityID, comptime Component: type, name: []const u8,
+		world: *const World, entity: EntityID, comptime Component: type, name: []const u8,
 	) ?*Component {
 		const archetype = world.archetypeByID(entity);
 		const component_list = archetype.get(Component, name) orelse return null;
@@ -556,7 +556,7 @@ pub const World = struct {
 	}
 
 	pub fn matchComponents(
-		world: *World, entity: EntityID, Query: type,
+		world: *const World, entity: EntityID, Query: type,
 	) ?Query {
 		const queryType = @typeInfo(Query);
 		std.debug.assert(queryType == .@"struct");

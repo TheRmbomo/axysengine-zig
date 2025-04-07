@@ -17,6 +17,7 @@ pub fn build(b: *std.Build) void {
 
     const sdk = sdl.init(b, .{});
     sdk.link(exe, .dynamic, sdl.Library.SDL2);
+    sdk.link(exe, .dynamic, sdl.Library.SDL2_ttf);
     exe.root_module.addImport("sdl2", sdk.getWrapperModule());
 
     const zgl = b.dependency("zgl", .{.target = target, .optimize = optimize}).module("zgl");

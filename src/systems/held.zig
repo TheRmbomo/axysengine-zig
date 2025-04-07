@@ -18,14 +18,15 @@ pub fn updateHeld(app: *App) !void {
         for (held_query_list.items) |id| {
             const held_data = app.world.matchComponents(id, struct{
                 update_transform: void,
-                translate: *glm.Vec2,
+                translate: *glm.Vec3,
                 hold_offset: *glm.Vec2,
                 camera: *EntityID,
             }) orelse continue;
 
             var new_position = try app.screenToCamera(held_data.camera.*, app.mouse);
             new_position.addWith(held_data.hold_offset);
-            held_data.translate.* = new_position;
+            held_data.translate.x = new_position.x;
+            held_data.translate.y = new_position.y;
             try app.world.setFlag(id, "update_transform");
 
             if (app.world.getComponent(id, *node_module.Node, "node")) |node| {

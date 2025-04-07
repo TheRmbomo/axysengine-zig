@@ -2,11 +2,11 @@ const std = @import("std");
 const gl = @import("gl");
 
 pub const Primitive = struct {
-	dimensions: u8 = 2,
-	type: gl.PrimitiveType,
+    dimensions: u8 = 2,
+    type: gl.PrimitiveType,
     array: []const f32,
     indices: []const u32,
-	usage: gl.BufferUsage = .static_draw,
+    usage: gl.BufferUsage = .static_draw,
 };
 
 fn intersperseAttributes(
@@ -92,7 +92,7 @@ pub const square = Primitive{
 };
 
 pub const square_lines = Primitive{
-	.type = .line_loop,
+    .type = .line_loop,
     .array = &intersperseAttributes(
         // Position
         2, &[_]f32{
@@ -232,32 +232,32 @@ pub const selection = Primitive{
             break :selection &const_position;
         },
         null
-    ),
-    .indices = selection_indices: {
-        const layer_quadrant_vertices = @divFloor(selection_layer_vertices, 4);
-        const quadrant_quads = layer_quadrant_vertices;
-        const quadrant_start = @divFloor(quadrant_quads * (selection_quadrant_start_factor - 1), selection_quadrant_start_factor * 2);
-        const quadrant_used_length = @divFloor(quadrant_quads, selection_quadrant_start_factor);
-        const quadrant_end = quadrant_start + quadrant_used_length;
+            ),
+        .indices = selection_indices: {
+            const layer_quadrant_vertices = @divFloor(selection_layer_vertices, 4);
+            const quadrant_quads = layer_quadrant_vertices;
+            const quadrant_start = @divFloor(quadrant_quads * (selection_quadrant_start_factor - 1), selection_quadrant_start_factor * 2);
+            const quadrant_used_length = @divFloor(quadrant_quads, selection_quadrant_start_factor);
+            const quadrant_end = quadrant_start + quadrant_used_length;
 
-        const indices_per_quad = 6;
-        const quad_length = indices_per_quad;
+            const indices_per_quad = 6;
+            const quad_length = indices_per_quad;
 
-		var data: [4 * quadrant_used_length * quad_length]u32 = undefined;
-        for (0..4) |quadrant| for (quadrant_start..quadrant_end) |i| {
-            const quadrant_i = quadrant * quadrant_used_length * quad_length;
-            const quadrant_quad_i = (i - quadrant_start) * quad_length;
-            const quad_i = quadrant_i + quadrant_quad_i;
-            const index_offset = @divFloor(quad_i, 3) * 2;
-            data[quad_i + 0] = index_offset + 0;
-            data[quad_i + 1] = index_offset + 1;
-            data[quad_i + 2] = index_offset + 2;
-            data[quad_i + 3] = index_offset + 2;
-            data[quad_i + 4] = index_offset + 1;
-            data[quad_i + 5] = index_offset + 3;
-        };
+            var data: [4 * quadrant_used_length * quad_length]u32 = undefined;
+            for (0..4) |quadrant| for (quadrant_start..quadrant_end) |i| {
+                const quadrant_i = quadrant * quadrant_used_length * quad_length;
+                const quadrant_quad_i = (i - quadrant_start) * quad_length;
+                const quad_i = quadrant_i + quadrant_quad_i;
+                const index_offset = @divFloor(quad_i, 3) * 2;
+                data[quad_i + 0] = index_offset + 0;
+                data[quad_i + 1] = index_offset + 1;
+                data[quad_i + 2] = index_offset + 2;
+                data[quad_i + 3] = index_offset + 2;
+                data[quad_i + 4] = index_offset + 1;
+                data[quad_i + 5] = index_offset + 3;
+            };
 
-        const const_data = data;
-        break :selection_indices &const_data;
-    },
-};
+            const const_data = data;
+            break :selection_indices &const_data;
+        },
+    };

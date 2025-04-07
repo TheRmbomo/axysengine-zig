@@ -48,9 +48,9 @@ pub fn updateLinks(app: *App) !void {
 
         const end_translate: glm.Vec2 = (
             if (stroke.node_b.*) |node_b|
-                if (app.world.getComponent(node_b, glm.Vec3, "translate")) |translate|
-                    translate.vec2()
-                else null
+            if (app.world.getComponent(node_b, glm.Vec3, "translate")) |translate|
+            translate.vec2()
+            else null
             else null
         ) orelse try app.screenToCamera(stroke.camera.*, app.mouse);
 
@@ -64,7 +64,7 @@ pub fn updateLinks(app: *App) !void {
 
         const begin_factor: f32 = begin_radius/d_len;
         const end_factor: f32 = end_radius/d_len;
-    
+
         const begin_edge = delta.mulScalar(begin_factor);
         const end_edge = delta.mulScalar(end_factor);
 
@@ -83,17 +83,17 @@ pub fn updateLinks(app: *App) !void {
         stroke.scale.* = .{ .x = stroke_length, .y = 0x.0C * scale_factor };
 
         stroke.rotate.* = radians;
-        
+
         // 0.25 : preference
         const arrow_scale_factor = 0.25 * scale_factor;
         const normalized_delta = delta.mulScalar(1/d_len);
 
         if (app.world.matchComponents(arrow_a_id, ArrowTransform)) |arrow_a| {
-			var arrow_a_translate = normalized_delta;
+            var arrow_a_translate = normalized_delta;
             arrow_a_translate.mulWithScalar(begin_radius);
             arrow_a_translate.addWith(&begin_translate);
-			arrow_a.translate.x = arrow_a_translate.x;
-			arrow_a.translate.y = arrow_a_translate.y;
+            arrow_a.translate.x = arrow_a_translate.x;
+            arrow_a.translate.y = arrow_a_translate.y;
 
             arrow_a.scale.* = .{ .x = arrow_scale_factor, .y = arrow_scale_factor };
             arrow_a.rotate.* = radians - std.math.pi/2.0;
@@ -101,12 +101,12 @@ pub fn updateLinks(app: *App) !void {
         }
 
         if (app.world.matchComponents(arrow_b_id, ArrowTransform)) |arrow_b| {
-			var arrow_b_translate = normalized_delta;
+            var arrow_b_translate = normalized_delta;
             arrow_b_translate.mulWithScalar(end_radius);
             arrow_b_translate.negate();
             arrow_b_translate.addWith(&end_translate);
-			arrow_b.translate.x = arrow_b_translate.x;
-			arrow_b.translate.y = arrow_b_translate.y;
+            arrow_b.translate.x = arrow_b_translate.x;
+            arrow_b.translate.y = arrow_b_translate.y;
 
             arrow_b.scale.* = .{ .x = arrow_scale_factor, .y = arrow_scale_factor };
             arrow_b.rotate.* = radians + std.math.pi/2.0;

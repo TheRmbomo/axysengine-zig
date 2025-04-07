@@ -14,19 +14,19 @@ const Link = @import("app/link.zig").Link;
 const eps = std.math.floatEps(f32);
 
 pub fn createNode(app: *App) !EntityID {
-	const circle_geometry = app.geometry_map.get("circle")
+    const circle_geometry = app.geometry_map.get("circle")
         orelse return error.MissingGeometry;
 
-	// const square_geometry = app.geometry_map.get("square")
-	//        orelse return error.MissingGeometry;
+    // const square_geometry = app.geometry_map.get("square")
+    //        orelse return error.MissingGeometry;
 
-	const default_shader = app.shader_map.get("default")
+    const default_shader = app.shader_map.get("default")
         orelse return error.MissingShader;
 
-	// const texture_shader = app.shader_map.get("texture")
-	//        orelse return error.MissingShader;
+    // const texture_shader = app.shader_map.get("texture")
+    //        orelse return error.MissingShader;
 
-	const font = app.font_map.get("default")
+    const font = app.font_map.get("default")
         orelse return error.MissingFont;
 
     const node_node_ptr: *App.NodeNode = try app.node_node_allocator.create();
@@ -55,30 +55,30 @@ pub fn createNode(app: *App) !EntityID {
 
     const node_translate = (try app.screenToCamera(app.world_camera, app.mouse)).vec3(app.newDepth());
 
-	const node_id = try app.world.newEntity(.{
+    const node_id = try app.world.newEntity(.{
         .node = &node_node_ptr.data,
-		.holdable = {},
+        .holdable = {},
         .selectable = {},
         .text = text,
         .texture = texture,
 
-		.collides = {},
-		.collision_local_radius_sq = @as(f32, 0.25),
+        .collides = {},
+        .collision_local_radius_sq = @as(f32, 0.25),
 
-		.camera = app.world_camera,
-		.color = glm.Vec3.blue,
-		.geometry = circle_geometry,
-		.primitive_type = primitives.circle.type,
-		.shader = default_shader,
+        .camera = app.world_camera,
+        .color = glm.Vec3.blue,
+        .geometry = circle_geometry,
+        .primitive_type = primitives.circle.type,
+        .shader = default_shader,
 
-		.translate = node_translate,
-		.rotate = @as(f32, 0),
-		.scale = glm.Vec2.one,
+        .translate = node_translate,
+        .rotate = @as(f32, 0),
+        .scale = glm.Vec2.one,
         .local_translate = glm.Vec2.zero,
-		.transform = glm.Mat4.identity,
-		.inverse_transform = glm.Mat4.identity,
-		.update_transform = {},
-	});
+        .transform = glm.Mat4.identity,
+        .inverse_transform = glm.Mat4.identity,
+        .update_transform = {},
+    });
     errdefer _ = app.remove(node_id);
 
     // const text_id = try app.world.newEntity(.{
@@ -114,13 +114,13 @@ pub fn createActiveLink(app: *App, start_id: EntityID) !void {
         return;
     }
 
-	const square_geometry = app.geometry_map.get("square")
+    const square_geometry = app.geometry_map.get("square")
         orelse return error.MissingGeometry;
 
-	const arrow_geometry = app.geometry_map.get("arrow")
+    const arrow_geometry = app.geometry_map.get("arrow")
         orelse return error.MissingGeometry;
 
-	const default_shader = app.shader_map.get("default")
+    const default_shader = app.shader_map.get("default")
         orelse return error.MissingShader;
 
     const link_ptr: App.LinkPtr = try app.link_allocator.create();
@@ -149,26 +149,26 @@ pub fn createActiveLink(app: *App, start_id: EntityID) !void {
     start_node.links.append(start_link);
     errdefer start_node.links.remove(start_link);
 
-	const link_stroke_id = try app.world.newEntity(.{
+    const link_stroke_id = try app.world.newEntity(.{
         .link = link_ptr,
         .update_link = {},
         .node_a = @as(?EntityID, start_id),
         .node_b = @as(?EntityID, null),
 
-		.camera = app.world_camera,
-		.color = glm.Vec3.green,
-		.geometry = square_geometry,
-		.primitive_type = primitives.square.type,
-		.shader = default_shader,
+        .camera = app.world_camera,
+        .color = glm.Vec3.green,
+        .geometry = square_geometry,
+        .primitive_type = primitives.square.type,
+        .shader = default_shader,
 
-		.translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
-		.rotate = @as(f32, 0),
-		.scale = glm.Vec2.one,
-		.local_translate = glm.Vec2.zero,
-		.transform = glm.Mat4.identity,
-		.inverse_transform = glm.Mat4.identity,
-		.update_transform = {},
-	});
+        .translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
+        .rotate = @as(f32, 0),
+        .scale = glm.Vec2.one,
+        .local_translate = glm.Vec2.zero,
+        .transform = glm.Mat4.identity,
+        .inverse_transform = glm.Mat4.identity,
+        .update_transform = {},
+    });
     app.active_link = link_stroke_id;
     link_ptr.id = link_stroke_id;
     errdefer {
@@ -177,36 +177,36 @@ pub fn createActiveLink(app: *App, start_id: EntityID) !void {
     }
 
     const arrow_a_id = try app.world.newEntity(.{
-		.camera = app.world_camera,
-		.color = glm.Vec3.green,
-		.geometry = arrow_geometry,
-		.primitive_type = primitives.arrow.type,
-		.shader = default_shader,
+        .camera = app.world_camera,
+        .color = glm.Vec3.green,
+        .geometry = arrow_geometry,
+        .primitive_type = primitives.arrow.type,
+        .shader = default_shader,
 
-		.translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
-		.rotate = @as(f32, 0),
-		.scale = glm.Vec2.one,
-		.local_translate = glm.Vec2.zero,
-		.transform = glm.Mat4.identity,
-		.inverse_transform = glm.Mat4.identity,
-		.update_transform = {},
+        .translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
+        .rotate = @as(f32, 0),
+        .scale = glm.Vec2.one,
+        .local_translate = glm.Vec2.zero,
+        .transform = glm.Mat4.identity,
+        .inverse_transform = glm.Mat4.identity,
+        .update_transform = {},
     });
     errdefer _ = app.remove(arrow_a_id);
 
     const arrow_b_id = try app.world.newEntity(.{
-		.camera = app.world_camera,
-		.color = glm.Vec3.green,
-		.geometry = arrow_geometry,
-		.primitive_type = primitives.arrow.type,
-		.shader = default_shader,
+        .camera = app.world_camera,
+        .color = glm.Vec3.green,
+        .geometry = arrow_geometry,
+        .primitive_type = primitives.arrow.type,
+        .shader = default_shader,
 
-		.translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
-		.rotate = @as(f32, 0),
-		.scale = glm.Vec2.one,
-		.local_translate = glm.Vec2.zero,
-		.transform = glm.Mat4.identity,
-		.inverse_transform = glm.Mat4.identity,
-		.update_transform = {},
+        .translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
+        .rotate = @as(f32, 0),
+        .scale = glm.Vec2.one,
+        .local_translate = glm.Vec2.zero,
+        .transform = glm.Mat4.identity,
+        .inverse_transform = glm.Mat4.identity,
+        .update_transform = {},
     });
     errdefer _ = app.remove(arrow_b_id);
 
@@ -219,55 +219,55 @@ pub fn createActiveLink(app: *App, start_id: EntityID) !void {
 }
 
 pub fn createSquare(app: *App, local_translate: glm.Vec2, translate: glm.Vec2, color: glm.Vec3) !void {
-	const square_geometry = app.geometry_map.get("square")
+    const square_geometry = app.geometry_map.get("square")
         orelse return error.MissingGeometry;
 
-	const default_shader = app.shader_map.get("default")
+    const default_shader = app.shader_map.get("default")
         orelse return error.MissingShader;
 
-	const id = app.world.newEntity(.{
-		.geometry = square_geometry,
-		.shader = default_shader,
+    const id = app.world.newEntity(.{
+        .geometry = square_geometry,
+        .shader = default_shader,
 
-		.translate = translate.vec3(app.newDepth()),
+        .translate = translate.vec3(app.newDepth()),
         .rotate = @as(f32, 0),
-		.scale = glm.Vec2{ .x = 10, .y = 10 },
-		.local_translate = local_translate,
-		.transform = glm.Mat4.identity,
-		.inverse_transform = glm.Mat4.identity,
-		.update_transform = {},
+        .scale = glm.Vec2{ .x = 10, .y = 10 },
+        .local_translate = local_translate,
+        .transform = glm.Mat4.identity,
+        .inverse_transform = glm.Mat4.identity,
+        .update_transform = {},
 
-		.camera = app.screen_camera,
-		.color = color,
-		.primitive_type = primitives.square.type,
-	}) catch return;
+        .camera = app.screen_camera,
+        .color = color,
+        .primitive_type = primitives.square.type,
+    }) catch return;
     errdefer _ = app.remove(id);
 
     try app.prependRenderNode(id);
 }
 
 pub fn createShape(app: *App, primitive: primitives.Primitive, translate: glm.Vec2, color: glm.Vec3) !void {
-	const shader = app.shader_map.get("default")
+    const shader = app.shader_map.get("default")
         orelse return error.MissingShader;
 
     const geometry = try geometry_module.createGeometry(app.allocator, primitive);
     errdefer geometry.deinit(app.allocator);
 
-	const id = try app.world.newEntity(.{
-		.camera = app.world_camera,
-		.color = color,
-		.geometry = geometry,
-		.primitive_type = primitive.type,
-		.shader = shader,
+    const id = try app.world.newEntity(.{
+        .camera = app.world_camera,
+        .color = color,
+        .geometry = geometry,
+        .primitive_type = primitive.type,
+        .shader = shader,
 
-		.translate = translate.vec3(app.newDepth()),
+        .translate = translate.vec3(app.newDepth()),
         .rotate = @as(f32, 0),
-		.scale = glm.Vec2{ .x = 1, .y = 1 },
-		.local_translate = glm.Vec2.zero,
-		.transform = glm.Mat4.identity,
-		.inverse_transform = glm.Mat4.identity,
-		.update_transform = {},
-	});
+        .scale = glm.Vec2{ .x = 1, .y = 1 },
+        .local_translate = glm.Vec2.zero,
+        .transform = glm.Mat4.identity,
+        .inverse_transform = glm.Mat4.identity,
+        .update_transform = {},
+    });
     errdefer _ = app.remove(id);
 
     try app.prependRenderNode(id);

@@ -187,7 +187,7 @@ fn hold(app: *App, id: EntityID) !void {
     }) orelse return;
 
     item_data.translate.z = app.newDepth();
-    
+
     var offset = item_data.translate.vec2();
     offset.subWith(&try app.screenToCamera(item_data.camera.*, app.mouse));
 

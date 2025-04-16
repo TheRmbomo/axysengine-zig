@@ -10,7 +10,7 @@ pub const HeldQuery = struct{
     held: void,
 };
 
-pub fn updateHeld(app: *App) !void {
+pub fn updateDrag(app: *App) !void {
     if (app.mouse_dragging_left) {
         var held_query_list = try app.world.queryIds(HeldQuery, null);
         defer held_query_list.deinit();

@@ -1,7 +1,7 @@
 const std = @import("std");
 const gl = @import("gl");
 
-const Primitive = @import("primitives.zig").Primitive;
+const Primitive = @import("primitives/index.zig").Primitive;
 
 pub const AABB = struct {
     dimensions: u8,
@@ -42,12 +42,18 @@ pub const Geometry = struct {
     ebo: gl.Buffer,
     indices: usize,
     aabb: AABB,
+    primitive_type: gl.PrimitiveType,
 
     pub fn deinit(self: Geometry, allocator: std.mem.Allocator) void {
         gl.deleteVertexArray(self.vao);
         gl.deleteBuffer(self.vbo);
         gl.deleteBuffer(self.ebo);
         self.aabb.deinit(allocator);
+    }
+
+    pub fn draw(geometry: Geometry) void {
+        gl.bindVertexArray(geometry.vao);
+        gl.drawElements(geometry.primitive_type, geometry.indices, .unsigned_int, 0);
     }
 };
 
@@ -76,5 +82,6 @@ pub fn createGeometry(allocator: std.mem.Allocator, primitive: Primitive) !Geome
         .ebo = ebo,
         .indices = primitive.indices.len,
         .aabb = try AABB.fromPrimitive(allocator, primitive),
+        .primitive_type = primitive.type,
     };
 }

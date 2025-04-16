@@ -8,13 +8,15 @@ const World = @import("../ecs/world.zig").World;
 const EntityID = @import("../ecs/world.zig").EntityID;
 const Geometry = @import("../gl/geometry.zig").Geometry;
 const createGeometry = @import("../gl/geometry.zig").createGeometry;
-const Primitive = @import("../gl/primitives.zig").Primitive;
+const Primitive = @import("../gl/index.zig").primitives.Primitive;
 const shd = @import("../gl/shader.zig");
 const Shader = @import("../gl/shader.zig").Shader;
 const glm = @import("../glm/index.zig");
 const systems = @import("../systems/index.zig");
 const link_module = @import("link.zig");
+pub const Link = link_module.Link;
 const node_module = @import("node.zig");
+pub const Node = node_module.Node;
 
 pub const Window = struct{
     width: i32,
@@ -444,6 +446,7 @@ pub const App = struct {
 
         pub fn newDepth(app: *App) f32 {
             app.depth -= 4 * std.math.floatEps(f32);
+
             // Re-normalize depths at 0
             return app.depth;
         }

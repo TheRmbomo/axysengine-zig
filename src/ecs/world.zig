@@ -613,36 +613,22 @@ pub const World = struct {
 
         // old_archetype may become invalid after world.archetypes.getOrPut, so redefine it
         old_archetype = world.archetypeByID(entity);
+
         if (!new_archetype_entry.found_existing) {
+            errdefer std.debug.assert(world.archetypes.swapRemove(new_hash));
+
             new_archetype_entry.value_ptr.* = Archetype{.hash = 0};
             var new_archetype: *Archetype = new_archetype_entry.value_ptr;
             var old_column_iter = old_archetype.component_lists.iterator();
             while (old_column_iter.next()) |old_column_entry| {
                 const column_name = old_column_entry.key_ptr.*;
-
                 var list: IComponentList = undefined;
-                old_column_entry.value_ptr.cloneType(
-                    old_column_entry.value_ptr, world.allocator, &list
-                ) catch |err| {
-                    std.debug.assert(world.archetypes.swapRemove(new_hash));
-                    return err;
-                };
-                new_archetype.component_lists.put(world.allocator, column_name, list) catch |err| {
-                    std.debug.assert(world.archetypes.swapRemove(new_hash));
-                    return err;
-                };
+                try old_column_entry.value_ptr.cloneType(old_column_entry.value_ptr, world.allocator, &list);
+                try new_archetype.component_lists.put(world.allocator, column_name, list);
             }
 
-            const list = IComponentList.init(world.allocator, Component) catch |err| {
-                std.debug.assert(world.archetypes.swapRemove(new_hash));
-                return err;
-            };
-
-            new_archetype.putColumn(world.allocator, Component, name, list) catch |err| {
-                std.debug.assert(world.archetypes.swapRemove(new_hash));
-                return err;
-            };
-
+            const list = try IComponentList.init(world.allocator, Component);
+            try new_archetype.putColumn(world.allocator, Component, name, list);
             new_archetype.calculateHash();
         }
 
@@ -654,25 +640,18 @@ pub const World = struct {
         }
 
         const new_row = try new_archetype.new(world.allocator, entity);
-        const old_ptr = world.entities.get(entity).?;
+        errdefer _ = new_archetype.entity_ids.pop();
 
+        const old_ptr = world.entities.get(entity).?;
         var old_column_iter = old_archetype.component_lists.iterator();
         while (old_column_iter.next()) |old_column_entry| {
             const old_component_list = old_column_entry.value_ptr;
             var new_component_list = new_archetype.component_lists.get(old_column_entry.key_ptr.*).?;
-            new_component_list.copy(
-                &new_component_list, new_row, old_component_list, old_ptr.row_index,
-            ) catch |err| {
-                new_archetype.undoNew();
-                return err;
-            };
+            try new_component_list.copy(&new_component_list, new_row, old_component_list, old_ptr.row_index);
         }
         new_archetype.entity_ids.items[new_row] = entity;
 
-        new_archetype.set(new_row, name, value) catch |err| {
-            new_archetype.undoNew();
-            return err;
-        };
+        try new_archetype.set(new_row, name, value);
 
         const swapped_entity_id = old_archetype.entity_ids.items[old_archetype.entity_ids.items.len - 1];
         old_archetype.removeRow(old_ptr.row_index);
@@ -682,7 +661,6 @@ pub const World = struct {
             .archetype_index = @intCast(new_archetype_entry.index),
             .row_index = new_row,
         });
-        return;
     }
 
     pub fn removeComponent(
@@ -696,28 +674,37 @@ pub const World = struct {
         if (new_hash == old_hash) return;
 
         const new_archetype_entry = try world.archetypes.getOrPut(world.allocator, new_hash);
+
         // old_archetype may become invalid after world.archetypes.getOrPut, so redefine it
         old_archetype = world.archetypeByID(entity);
+
         if (!new_archetype_entry.found_existing) {
+            errdefer std.debug.assert(world.archetypes.swapRemove(new_hash));
+
             var new_archetype: *Archetype = new_archetype_entry.value_ptr;
             new_archetype.* = Archetype{.hash = 0};
-            new_archetype.copyColumnsExcept(world.allocator, old_archetype, Component, name) catch |err| {
-                std.debug.assert(world.archetypes.swapRemove(new_hash));
-                return err;
-            };
+            try new_archetype.copyColumnsExcept(world.allocator, old_archetype, Component, name);
             new_archetype.calculateHash();
         }
 
         var new_archetype: *Archetype = new_archetype_entry.value_ptr;
         const new_row = try new_archetype.new(world.allocator, entity);
+        errdefer _ = new_archetype.entity_ids.pop();
+
         const old_ptr = world.entities.get(entity).?;
 
-        new_archetype.copyRowsExcept(
-            old_archetype, new_row, old_ptr.row_index, Component, name
-        ) catch |err| {
-            new_archetype.undoNew();
-            return err;
-        };
+        var old_column_iter = old_archetype.component_lists.iterator();
+        while (old_column_iter.next()) |old_column_entry| {
+            const column_key = old_column_entry.key_ptr.*;
+            if (std.meta.eql(column_key, .{
+                .name = name,
+                .type_name = @typeName(Component),
+            })) continue;
+
+            const old_component_list = old_column_entry.value_ptr;
+            var new_component_list = new_archetype.component_lists.get(column_key).?;
+            try new_component_list.copy(&new_component_list, new_row, old_component_list, old_ptr.row_index);
+        }
 
         new_archetype.entity_ids.items[new_row] = entity;
 
@@ -729,7 +716,6 @@ pub const World = struct {
             .archetype_index = @intCast(new_archetype_entry.index),
             .row_index = new_row,
         });
-        return;
     }
 
     pub fn hasFlag(world: *World, entity: EntityID, name: []const u8) bool {
@@ -764,16 +750,14 @@ pub const World = struct {
 
         var void_archetype = world.archetypes.getPtr(void_archetype_hash).?;
         const new_row = try void_archetype.new(world.allocator, new_id);
+        errdefer _ = void_archetype.entity_ids.pop();
+
         const void_pointer = Pointer{
             .archetype_index = 0,
             .row_index = new_row,
         };
 
-        world.entities.put(world.allocator, new_id, void_pointer) catch |err| {
-            void_archetype.undoNew();
-            return err;
-        };
-
+        try world.entities.put(world.allocator, new_id, void_pointer);
         return new_id;
     }
 

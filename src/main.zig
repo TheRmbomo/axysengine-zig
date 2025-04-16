@@ -6,21 +6,20 @@ const sdl = @import("sdl2");
 
 const App = @import("app/index.zig").App;
 const Camera = @import("app/index.zig").OrthoCamera;
+const Window = @import("app/index.zig").Window;
+const Link = @import("app/link.zig");
+const node_module = @import("app/node.zig");
 const world = @import("ecs/world.zig");
 const EntityID = @import("ecs/world.zig").EntityID;
-const entities = @import("entities.zig");
+const entities = @import("entities/index.zig");
 const createGeometry = @import("gl/geometry.zig").createGeometry;
-const primitives = @import("gl/primitives.zig");
-const Shader = @import("gl/shader.zig").Shader;
-const shd = @import("gl/shader.zig");
+const shd = @import("gl/index.zig").shader;
+const primitives = @import("gl/index.zig").primitives;
 const glm = @import("glm/index.zig");
 const init = @import("init.zig").init;
 const springs = @import("springs.zig");
 const systems = @import("systems/index.zig");
 const ui = @import("ui.zig");
-const node_module = @import("app/node.zig");
-const Link = @import("app/link.zig");
-const Window = @import("app/index.zig").Window;
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
@@ -54,14 +53,14 @@ fn runApp(allocator: Allocator) !void {
 
     // app.onMouseMove = mouseMove;
 
-    try app.registerFont("default", "assets/sesame-futura.ttf", 63);
+    try app.registerFont("default", "assets/sesame-futura.ttf", 0x80);
 
     const default_program = gl.createProgram();
     gl.attachShader(default_program, try shd.compile(shd.default_vertex, .vertex, allocator));
     gl.attachShader(default_program, try shd.compile(shd.default_fragment, .fragment, allocator));
     gl.linkProgram(default_program);
 
-    const default_shader = Shader{
+    const default_shader = shd.Shader{
         .program = default_program,
         .locations = &[_]?u32{
             gl.getUniformLocation(default_program, "u_mvp"),
@@ -69,8 +68,8 @@ fn runApp(allocator: Allocator) !void {
         },
         .load = struct {
             pub fn load(
-                ctx: Shader.Context,
-                _app: *const App, shader: *const Shader, id: EntityID, transform: *const glm.Mat4,
+                ctx: shd.Shader.Context,
+                _app: *const App, shader: *const shd.Shader, id: EntityID, transform: *const glm.Mat4,
             ) !void {
                 const camera_id = _app.world.getComponent(id, EntityID, "camera")
                     orelse return error.InvalidItem;
@@ -96,7 +95,7 @@ fn runApp(allocator: Allocator) !void {
     gl.attachShader(texture_program, try shd.compile(shd.texture_fragment, .fragment, allocator));
     gl.linkProgram(texture_program);
 
-    const texture_shader = Shader{
+    const texture_shader = shd.Shader{
         .program = texture_program,
         .locations = &[_]?u32{
             gl.getUniformLocation(texture_program, "u_mvp"),
@@ -104,8 +103,8 @@ fn runApp(allocator: Allocator) !void {
         },
         .load = struct {
             pub fn load(
-                _: Shader.Context,
-                _app: *const App, shader: *const Shader, id: EntityID, transform: *const glm.Mat4,
+                _: shd.Shader.Context,
+                _app: *const App, shader: *const shd.Shader, id: EntityID, transform: *const glm.Mat4,
             ) !void {
                 const camera_id = _app.world.getComponent(id, EntityID, "camera")
                     orelse return error.InvalidItem;
@@ -130,7 +129,8 @@ fn runApp(allocator: Allocator) !void {
     try app.registerGeometry("square_lines", primitives.square_lines);
     try app.registerGeometry("circle", primitives.circle);
     try app.registerGeometry("arrow", primitives.arrow);
-    try app.registerGeometry("selection", primitives.selection);
+    try app.registerGeometry("circle_selection", primitives.circle_selection);
+    try app.registerGeometry("square_selection", primitives.square_selection);
 
     try entities.createSquare(&app, .{ .x = 0.5, .y = 0.5 }, .{ .x = 10, .y = 10 }, .white);
     try entities.createSquare(&app, .{ .x = -0.5, .y = 0.5 }, .{
@@ -146,22 +146,31 @@ fn runApp(allocator: Allocator) !void {
         .y = @as(f32, @floatFromInt(window_height)) - 10
     }, .red);
 
+    try entities.createTextBox(&app);
+
     var timer = try std.time.Timer.start();
+    var previous = timer.read();
     while (app.running) {
-        const dt = timer.lap();
+        const now = timer.read();
+        const dt = now - previous;
+        previous = now;
+
         // const dt_s = @as(f32, @floatFromInt(dt))/std.time.ns_per_s;
 
         app.update(dt);
 
+        try systems.updateDrag(&app);
+
         try systems.updateLinks(&app);
+        systems.updateTextBoxes(&app);
+
         systems.updateTransforms(&app);
-        // try springs.updateSprings(&app, dt_s);
+
         try systems.updateCameras(&app);
 
         try systems.findIntersections(&app);
-        try systems.updateHeld(&app);
 
-        try systems.render(&app);
+        try systems.render(&app, now);
     }
 }
 
@@ -223,26 +232,36 @@ fn leftClick(app: *App, _: sdl.MouseButtonEvent) !void {
     ) != 0;
 
     if (app.hovered) |hovered_id| {
-        _ = app.world.matchComponents(hovered_id, struct{
-            selectable: void,
-        }) orelse return;
-
-        if (!ctrl) {
+        if (app.world.hasFlag(hovered_id, "selectable")) selectable: {
             if (app.active_link) |active_link_id| {
-                try connectLink(app, active_link_id, hovered_id);
-                return;
-            } else {
-                const selections = try app.world.queryIds(struct{selected: void}, null);
-                defer selections.deinit();
-                for (selections.items) |id| app.world.unsetFlag(id, "selected") catch continue;
+                if (!ctrl) try connectLink(app, active_link_id, hovered_id);
+                break :selectable;
             }
-        }
 
-        try app.world.setFlag(hovered_id, "selected");
-    } else if (!ctrl) {
-        const selections = try app.world.queryIds(struct{selected: void}, null);
-        defer selections.deinit();
-        for (selections.items) |id| app.world.unsetFlag(id, "selected") catch continue;
+            if (!ctrl) {
+                if (app.world.hasFlag(hovered_id, "text_box") and app.world.hasFlag(hovered_id, "selected")) {
+                    try app.world.setFlag(hovered_id, "focused");
+                }
+
+                deselectAll(app, hovered_id);
+            }
+
+            try app.world.setFlag(hovered_id, "selected");
+        }
+    } else {
+        if (!ctrl) deselectAll(app, null);
+    }
+}
+
+fn deselectAll(app: *App, except_id: ?EntityID) void {
+    const selections = app.world.queryIds(struct{selected: void}, null) catch return;
+    defer selections.deinit();
+
+    for (selections.items) |id| {
+        if (except_id != null and id == except_id) continue;
+
+        app.world.unsetFlag(id, "selected") catch continue;
+        app.world.unsetFlag(id, "focused") catch continue;
     }
 }
 
@@ -266,6 +285,9 @@ fn rightClick(app: *App, _: sdl.MouseButtonEvent) !void {
 }
 
 fn connectLink(app: *App, link_id: EntityID, node_id: EntityID) !void {
+    if (!app.world.hasFlag(node_id, "linkable"))
+        return error.InvalidNode;
+
     const link_ptr = app.world.getComponent(link_id, App.LinkPtr, "link")
         orelse return error.MissingLink;
 

@@ -11,6 +11,8 @@ pub const Vec2 = struct {
     pub const _x = Vec2{ .x = 1, .y = 0 };
     pub const _y = Vec2{ .x = 0, .y = 1 };
 
+    pub inline fn toArray(v: @This()) [2]f32 { return .{ v.x, v.y }; }
+
     pub fn vec3(self: @This(), z: f32) Vec3 {
         return Vec3{ .x = self.x, .y = self.y, .z = z };
     }

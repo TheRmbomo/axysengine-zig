@@ -111,37 +111,11 @@ pub const Archetype = struct {
             if (std.meta.eql(column_key, .{
                 .name = except_column_name,
                 .type_name = @typeName(ExceptColumnType),
-            }))
-            continue;
+            })) continue;
 
             var list: IComponentList = undefined;
             try col_entry.value_ptr.cloneType(col_entry.value_ptr, allocator, &list);
             try self.component_lists.put(allocator, col_entry.key_ptr.*, list);
-        }
-    }
-
-    pub fn copyRowsExcept(
-        self: *Archetype,
-        src_archetype: *const Archetype, new_row: u32, old_row: u32,
-        comptime ExceptColumnType: type, except_column_name: []const u8
-    ) !void {
-        var column_iter = src_archetype.component_lists.iterator();
-        while (column_iter.next()) |col_entry| {
-            const column_key = col_entry.key_ptr.*;
-            if (std.meta.eql(column_key, .{
-                .name = except_column_name,
-                .type_name = @typeName(ExceptColumnType),
-            }))
-            continue;
-
-            const old_component_list = col_entry.value_ptr;
-            var new_component_list = self.component_lists.get(column_key).?;
-            new_component_list.copy(
-                &new_component_list, new_row, old_component_list, old_row
-            ) catch |err| {
-                self.undoNew();
-                return err;
-            };
         }
     }
 

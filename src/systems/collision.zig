@@ -1,7 +1,6 @@
 const std = @import("std");
 
 const App = @import("../app/index.zig").App;
-const node_module = @import("../app/node.zig");
 const EntityID = @import("../ecs/world.zig").EntityID;
 const glm = @import("../glm/index.zig");
 const HeldQuery = @import("drag.zig").HeldQuery;

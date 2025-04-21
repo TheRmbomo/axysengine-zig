@@ -9,3 +9,6 @@ pub const createSquare = @import("./square.zig").createSquare;
 pub const createText = @import("./text.zig").createText;
 pub const createTextBox = @import("./textBox.zig").createTextBox;
 
+pub fn squareCollision(_: *app.App, _: ecs.EntityID, point: glm.Vec2) bool {
+    return point.x <= 0.5 and point.x >= -0.5 and point.y <= 0.5 and point.y >= -0.5;
+}

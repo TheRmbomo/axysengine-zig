@@ -1,7 +1,7 @@
 const std = @import("std");
 
 const App = @import("../app/index.zig").App;
-const node_module = @import("../app/node.zig");
+const Node = @import("../app/node.zig");
 const EntityID = @import("../ecs/world.zig").EntityID;
 const glm = @import("../glm/index.zig");
 
@@ -29,7 +29,7 @@ pub fn updateDrag(app: *App) !void {
             held_data.translate.y = new_position.y;
             try app.world.setFlag(id, "update_transform");
 
-            if (app.world.getComponent(id, *node_module.Node, "node")) |node| {
+            if (app.world.getComponent(id, *Node, "node")) |node| {
                 var maybe_link_end_node = node.*.links.first;
                 while (maybe_link_end_node) |link_end_node| {
                     maybe_link_end_node = link_end_node.next;

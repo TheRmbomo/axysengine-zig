@@ -24,8 +24,8 @@ pub fn createNode(app: *App) !EntityID {
     // const texture_shader = app.shader_map.get("texture")
     //        orelse return error.MissingShader;
 
-    const font = app.font_map.get("default")
-        orelse return error.MissingFont;
+    // const font = app.font_map.get("default")
+    //     orelse return error.MissingFont;
 
     const node_node_ptr: *App.NodeNode = try app.node_node_allocator.create();
     errdefer app.node_node_allocator.destroy(node_node_ptr);
@@ -36,7 +36,7 @@ pub fn createNode(app: *App) !EntityID {
     app.nodes.append(node_node_ptr);
     errdefer app.nodes.remove(node_node_ptr);
 
-    const text = try createText(font, "hello world", .{ .r = 0xFF, .g = 0x00, .b = 0x00 });
+    // const text = try createText(font, "hello world", .{ .r = 0xFF, .g = 0x00, .b = 0x00 });
 
     const node_translate = (try app.screenToCamera(app.world_camera, app.mouse)).vec3(app.newDepth());
 
@@ -48,8 +48,8 @@ pub fn createNode(app: *App) !EntityID {
         .selection_geometry = selection_geometry,
         .linkable = {},
         .holdable = {},
-        .text = text.surface,
-        .texture = text.texture,
+        // .text = text.surface,
+        // .texture = text.texture,
 
         .camera = app.world_camera,
         .color = glm.Vec3.blue,

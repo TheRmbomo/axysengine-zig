@@ -6,7 +6,7 @@ const EntityID = index.ecs.EntityID;
 const glm = index.glm;
 const createText = index.gl.createText;
 
-const Rope = @import("../rope.zig").Rope;
+const Rope = @import("../rope.zig");
 
 pub fn createTextBox(app: *App) !void {
     const square_geometry = app.geometry_map.get("square")
@@ -18,13 +18,14 @@ pub fn createTextBox(app: *App) !void {
     const default_shader = app.shader_map.get("default")
         orelse return error.MissingShader;
 
+    const texture_shader = app.shader_map.get("texture")
+        orelse return error.MissingShader;
+
     const font = app.font_map.get("default")
         orelse return error.MissingFont;
 
     const rope = try Rope.init(app.allocator, 64, "test");
     const rope_text = try rope.printZ(app.allocator);
-
-    const text = try createText(font, rope_text, .{ .r = 0xFF, .g = 0x00, .b = 0x00 });
 
     const side: f32 = 0x180.0;
 
@@ -33,12 +34,10 @@ pub fn createTextBox(app: *App) !void {
         .blink_offset = @as(u64, 0),
         .collides = {},
         .collision_local_radius_sq = @as(f32, 0.5),
-        .collision_point_fn = &squareCollision,
+        .collision_point_fn = &index.squareCollision,
         .selectable = {},
         .selection_geometry = selection_geometry,
         .holdable = {},
-        .text = text.surface,
-        .texture = text.texture,
 
         .camera = app.screen_camera,
         .color = glm.Vec3{ .x = 0x.4, .y = 0x.4, .z = 0x.6 },
@@ -74,8 +73,25 @@ pub fn createTextBox(app: *App) !void {
     // dont add cursor as a render node. It renders when the text box renders
 
     try app.world.setComponent(id, "cursor", cursor_id);
-}
 
-fn squareCollision(_: *App, _: EntityID, point: glm.Vec2) bool {
-    return point.x <= 0.5 and point.x >= -0.5 and point.y <= 0.5 and point.y >= -0.5;
+    const text = try createText(font, rope_text, .{ .r = 0xFF, .g = 0x00, .b = 0x00 });
+
+    const text_id = try app.world.newEntity(.{
+        .text = text.surface,
+        .texture = text.texture,
+
+        .camera = app.screen_camera,
+        .geometry = square_geometry,
+        .shader = texture_shader,
+
+        .translate = glm.Vec3{ .x = 0x60, .y = 0x60, .z = app.newDepth() },
+        .rotate = @as(f32, 0),
+        .scale = glm.Vec2{ .x = text.aspect * 24.0, .y = 24.0 },
+        .local_translate = glm.Vec2{ .x = 0.5, .y = 0.5 },
+        .transform = glm.Mat4.identity,
+        .inverse_transform = glm.Mat4.identity,
+        .update_transform = {},
+    });
+    errdefer _ = app.remove(text_id);
+    try app.world.setComponent(id, "text", text_id);
 }

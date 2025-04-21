@@ -59,7 +59,7 @@ fn renderCamera(app: *App, camera_id: EntityID, time: u64) !void {
 
         try drawSelection(app, id, item);
         try drawItem(app, id, item);
-        try drawCursor(app, id, item, time);
+        try drawTextBox(app, id, item, time);
 
         try addTextureRender(app, id, item, camera_id, &transparent_items_list);
     }
@@ -133,18 +133,23 @@ fn addTextureRender(app: *App, id: EntityID, item: RenderQuery, camera_id: Entit
     var transform = item.transform.*;
 
     // Move in front of parent
+    // gl.depthFunc(.less_or_equal);
     transform.mulWith(&glm.Mat4.translate(0, 0, -1.0 * std.math.floatEps(f32)));
 
-    var height_multiplier: f32 = 0x.E;
-    if (app.world.getComponent(id, sdl.Surface, "text")) |text| {
-        height_multiplier *= @as(f32, @floatFromInt(text.ptr.h))/@as(f32, @floatFromInt(text.ptr.w));
-    }
+    // var height_multiplier: f32 = 0x.E;
+    // if (app.world.getComponent(id, sdl.Surface, "text")) |text| {
+    //     height_multiplier *= @as(f32, @floatFromInt(text.ptr.h))/@as(f32, @floatFromInt(text.ptr.w));
+    // }
+    //
+    // if (app.world.getComponent(camera_id, glm.Vec2, "scale")) |scale| {
+    //     height_multiplier *= -std.math.sign(scale.*.y);
+    // }
+    //
+    // transform.mulWith(&glm.Mat4.scale(0x.E, height_multiplier, 1));
 
     if (app.world.getComponent(camera_id, glm.Vec2, "scale")) |scale| {
-        height_multiplier *= -std.math.sign(scale.*.y);
+        transform.mulWith(&glm.Mat4.scale(1, -std.math.sign(scale.*.y), 1));
     }
-
-    transform.mulWith(&glm.Mat4.scale(0x.E, height_multiplier, 1));
 
     list.append(app.allocator, .{
         .id = id,
@@ -154,28 +159,40 @@ fn addTextureRender(app: *App, id: EntityID, item: RenderQuery, camera_id: Entit
     }) catch {};
 }
 
-fn drawCursor(app: *App, id: EntityID, item: RenderQuery, time: u64) !void {
-    if (!(app.world.hasFlag(id, "text_box") and app.world.hasFlag(id, "focused"))) return;
+fn drawTextBox(app: *App, id: EntityID, item: RenderQuery, time: u64) !void {
+    if (!app.world.hasFlag(id, "text_box")) return;
 
-    if (app.world.matchComponents(id, struct{
+    const text_box = app.world.matchComponents(id, struct{
         cursor: *const EntityID,
+        text: *const EntityID,
         blink_offset: *u64,
-    })) |data| {
-        const offset = (time - data.blink_offset.*) % @as(u32, 1e9);
-        if (offset > @as(u32, 5e8)) return;
+    }) orelse return;
 
-        if (app.world.matchComponents(data.cursor.*, RenderQuery)) |cursor| {
+    if (app.world.hasFlag(id, "focused")) {
+        const blink_offset = (time - text_box.blink_offset.*) % @as(u32, 1e9);
+        if (app.world.matchComponents(text_box.cursor.*, RenderQuery)) |cursor| render_cursor: {
+            if (blink_offset > @as(u32, 5e8)) break :render_cursor;
+
             gl.useProgram(cursor.shader.program);
 
             var cursor_ctx = Shader.Context.empty;
-            if (app.world.getComponent(data.cursor.*, glm.Vec3, "color")) |color|
+            if (app.world.getComponent(text_box.cursor.*, glm.Vec3, "color")) |color|
                 cursor_ctx.put(app.allocator, "color", color) catch {};
             defer cursor_ctx.deinit(app.allocator);
 
             gl.disable(.depth_test);
-            try item.shader.load(cursor_ctx, app, cursor.shader, data.cursor.*, cursor.transform);
+            try item.shader.load(cursor_ctx, app, cursor.shader, text_box.cursor.*, cursor.transform);
             cursor.geometry.draw();
             gl.enable(.depth_test);
         }
+    }
+
+    if (app.world.matchComponents(text_box.text.*, RenderQuery)) |text_entity| {
+        gl.useProgram(text_entity.shader.program);
+
+        gl.disable(.depth_test);
+        try item.shader.load(.empty, app, text_entity.shader, text_box.text.*, text_entity.transform);
+        text_entity.geometry.draw();
+        gl.enable(.depth_test);
     }
 }

@@ -1,17 +1,18 @@
 const std = @import("std");
 
 const App = @import("index.zig").App;
-const link = @import("link.zig");
+const Link = @import("link.zig");
 
-pub const Node = struct{
-    type: Type = .label,
+type: Type = .label,
+links: std.DoublyLinkedList(Link.LinkEnd) = .{},
+ptr: *App.NodeNode,
 
-    links: std.DoublyLinkedList(link.LinkEnd) = .{},
-
-    ptr: *App.NodeNode,
-
-    pub const Type = enum{
-        label,
-        text,
-    };
+pub const Type = enum{
+    label,
+    text,
 };
+
+pub fn removeLink(self: *@This(), link: Link) void {
+    if (link.end_a) |end| self.links.remove(end);
+    if (link.end_b) |end| self.links.remove(end);
+}

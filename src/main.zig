@@ -8,7 +8,7 @@ const App = @import("app/index.zig").App;
 const Camera = @import("app/index.zig").OrthoCamera;
 const Window = @import("app/index.zig").Window;
 const Link = @import("app/link.zig");
-const node_module = @import("app/node.zig");
+const Node = @import("app/node.zig");
 const world = @import("ecs/world.zig");
 const EntityID = @import("ecs/world.zig").EntityID;
 const entities = @import("entities/index.zig");
@@ -238,9 +238,15 @@ fn leftClick(app: *App, _: sdl.MouseButtonEvent) !void {
                 break :selectable;
             }
 
+            // Before add selected
             if (!ctrl) {
                 if (app.world.hasFlag(hovered_id, "text_box") and app.world.hasFlag(hovered_id, "selected")) {
+                    if (app.input_focused) |old_focused| {
+                        app.world.unsetFlag(old_focused, "focused") catch {};
+                    }
+
                     try app.world.setFlag(hovered_id, "focused");
+                    app.input_focused = hovered_id;
                 }
 
                 deselectAll(app, hovered_id);
@@ -260,8 +266,9 @@ fn deselectAll(app: *App, except_id: ?EntityID) void {
     for (selections.items) |id| {
         if (except_id != null and id == except_id) continue;
 
-        app.world.unsetFlag(id, "selected") catch continue;
-        app.world.unsetFlag(id, "focused") catch continue;
+        if (app.input_focused == id) app.input_focused = null;
+        app.world.unsetFlag(id, "selected") catch {};
+        app.world.unsetFlag(id, "focused") catch {};
     }
 }
 
@@ -310,7 +317,7 @@ fn connectLink(app: *App, link_id: EntityID, node_id: EntityID) !void {
         link.node_a.* = node_id
     else return error.AlreadyConnected;
 
-    const node_ptr = app.world.getComponent(node_id, *node_module.Node, "node")
+    const node_ptr = app.world.getComponent(node_id, *Node, "node")
         orelse return error.InvalidNode;
 
     const end_link: *App.LinkEndNode = try app.link_end_node_allocator.create();

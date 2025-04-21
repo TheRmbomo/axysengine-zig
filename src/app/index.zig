@@ -10,11 +10,14 @@ const Geometry = @import("../gl/geometry.zig").Geometry;
 const createGeometry = @import("../gl/geometry.zig").createGeometry;
 const Primitive = @import("../gl/index.zig").primitives.Primitive;
 const shd = @import("../gl/shader.zig");
+const text = @import("../gl/text.zig");
 const Shader = @import("../gl/shader.zig").Shader;
 const glm = @import("../glm/index.zig");
 const systems = @import("../systems/index.zig");
-pub const Link = @import("link.zig");
-pub const Node = @import("node.zig");
+pub const Link = @import("Link.zig");
+pub const Node = @import("Node.zig");
+
+const Rope = @import("../Rope.zig");
 
 pub const Window = struct{
     width: i32,
@@ -246,9 +249,39 @@ pub const App = struct {
             .key_up => |_| {},
 
             .text_input => |e| {
-                if (app.input_focused) |_| {
+                if (app.input_focused) |input_focused| {
                     const char: []const u8 = e.text[0..1];
-                    std.debug.print("input: {s}\n", .{char});
+
+                    const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
+
+                    if (app.world.matchComponents(text_id.*, struct{
+                        rope: *Rope,
+                        font: *sdl.ttf.Font,
+                        text_color: *sdl.Color,
+                        text: *sdl.Surface,
+                        texture: *const gl.Texture,
+                        scale: *glm.Vec2,
+                    })) |text_entity| {
+                        const rope = text_entity.rope;
+                        rope.root = try rope.insert(app.allocator, char, rope.root, rope.len());
+
+                        // std.debug.print("rope count {d}\n", .{rope.nodes.count()});
+
+                        const new_text = try rope.printZ(app.allocator);
+                        defer app.allocator.free(new_text);
+
+                        const old_surface = text_entity.text.*;
+                        const new_text_object = try text.modifyText(
+                            text_entity.font.*, new_text, text_entity.text_color.*, text_entity.texture.*,
+                        );
+
+                        text_entity.text.* = new_text_object.surface;
+                        text_entity.scale.x = new_text_object.aspect * 24.0;
+                        old_surface.destroy();
+
+                        app.world.setFlag(text_id.*, "update_transform") catch {};
+                    }
+
                     return;
                 }
             },
@@ -448,7 +481,7 @@ pub const App = struct {
             link.destroy(&app.link_end_node_allocator, &app.link_allocator);
         }
 
-        if (app.world.getComponent(id, sdl.Surface, "text")) |text| text.destroy();
+        if (app.world.getComponent(id, sdl.Surface, "text")) |text_surface| text_surface.destroy();
         if (app.world.getComponent(id, gl.Texture, "texture")) |texture| texture.delete();
         if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| app.destroyRenderNode(render_node.*);
 

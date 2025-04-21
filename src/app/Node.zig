@@ -1,7 +1,7 @@
 const std = @import("std");
 
 const App = @import("index.zig").App;
-const Link = @import("link.zig");
+const Link = @import("Link.zig");
 
 type: Type = .label,
 links: std.DoublyLinkedList(Link.LinkEnd) = .{},

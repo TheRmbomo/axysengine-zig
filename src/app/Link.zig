@@ -1,7 +1,7 @@
 const std = @import("std");
 
 const App = @import("index.zig").App;
-const Node = @import("node.zig");
+const Node = @import("Node.zig");
 const EntityID = @import("../ecs/world.zig").EntityID;
 
 id: EntityID,

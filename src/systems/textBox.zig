@@ -3,7 +3,7 @@ const std = @import("std");
 const App = @import("../app/index.zig").App;
 const EntityID = @import("../ecs/world.zig").EntityID;
 const glm = @import("../glm/index.zig");
-const Link = @import("../app/link.zig").Link;
+const Link = @import("../app/Link.zig").Link;
 const TransformQuery = @import("transform.zig").TransformQuery;
 
 const TextBoxQuery = struct{

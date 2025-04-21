@@ -25,7 +25,7 @@ const LeafNode = struct {
     buffer: [*]u8,
     start: LeafSize,
 
-    pub fn insert(leaf: *LeafNode, capacity: LeafSize, weight: LeafSize, text: []const u8, index: LeafSize) !void {
+    pub fn insert(leaf: *LeafNode, capacity: LeafSize, weight: LeafSize, text: []const u8, index: usize) !void {
         if (weight + text.len > capacity)
             return error.Overflow;
 
@@ -297,7 +297,7 @@ const Split = struct {
 };
 
 // Does not free the node of the supplied id.
-fn split(rope: *Rope, allocator: Allocator, id: Id, index: LeafSize) !SplitResult {
+fn split(rope: *Rope, allocator: Allocator, id: Id, index: usize) !SplitResult {
     const node = rope.nodes.get(id) orelse return error.MissingId;
 
     switch (node.data) {
@@ -371,7 +371,7 @@ test split {
     try Test.testRopeSplit(test_text, 1, 6);
 }
 
-pub fn insert(rope: *Rope, allocator: Allocator, text: []const u8, id: Id, index: LeafSize) !Id {
+pub fn insert(rope: *Rope, allocator: Allocator, text: []const u8, id: Id, index: usize) !Id {
     const node = rope.nodes.get(id) orelse return error.MissingId;
 
     switch (node.data) {

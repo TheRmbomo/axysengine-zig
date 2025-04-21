@@ -1,12 +1,13 @@
 const std = @import("std");
 
+const sdl = @import("sdl2");
+
+const Rope = @import("../Rope.zig");
 const index = @import("./index.zig");
 const App = index.app.App;
 const EntityID = index.ecs.EntityID;
 const glm = index.glm;
 const createText = index.gl.createText;
-
-const Rope = @import("../rope.zig");
 
 pub fn createTextBox(app: *App) !void {
     const square_geometry = app.geometry_map.get("square")
@@ -26,6 +27,7 @@ pub fn createTextBox(app: *App) !void {
 
     const rope = try Rope.init(app.allocator, 64, "test");
     const rope_text = try rope.printZ(app.allocator);
+    defer app.allocator.free(rope_text);
 
     const side: f32 = 0x180.0;
 
@@ -74,9 +76,13 @@ pub fn createTextBox(app: *App) !void {
 
     try app.world.setComponent(id, "cursor", cursor_id);
 
-    const text = try createText(font, rope_text, .{ .r = 0xFF, .g = 0x00, .b = 0x00 });
+    const text_color = sdl.Color{ .r = 0xFF, .g = 0x00, .b = 0x00 };
+    const text = try createText(font, rope_text, text_color);
 
     const text_id = try app.world.newEntity(.{
+        .rope = rope,
+        .font = font,
+        .text_color = text_color,
         .text = text.surface,
         .texture = text.texture,
 

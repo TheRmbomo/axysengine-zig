@@ -10,6 +10,7 @@ leaf_size: LeafSize = 64,
 counter: Id,
 root: Id,
 nodes: Nodes,
+len: usize,
 
 const Rope = @This();
 const Id = u64;
@@ -48,6 +49,9 @@ const LeafNode = struct {
     pub fn remove(leaf: *LeafNode, capacity: LeafSize, weight: LeafSize, index: LeafSize, n: LeafSize) !void {
         if (index == 0) {
             leaf.start = (leaf.start + @min(n, weight)) % capacity;
+        } else if (index + n >= weight) {
+            // Just adjust weight
+            return;
         } else if (index < weight) {
             var i = index;
             while (i < weight) : (i += 1) {
@@ -67,6 +71,16 @@ const LeafNode = struct {
             try text_array.appendSlice(allocator, leaf.buffer[0..end % capacity]);
         } else {
             try text_array.appendSlice(allocator, leaf.buffer[leaf.start..end]);
+        }
+    }
+
+    pub fn printRange(
+        leaf: LeafNode, allocator: Allocator, capacity: LeafSize, weight: LeafSize, text_array: *std.ArrayListUnmanaged(u8),
+        index: LeafSize, n: LeafSize,
+    ) !void {
+        var i = @min(index, weight);
+        while (i < index + @min(n, weight)) : (i += 1) {
+            try text_array.append(allocator, leaf.buffer[(leaf.start + i) % capacity]);
         }
     }
 };
@@ -94,9 +108,9 @@ test "LeafNode.insert" {
                 .start = start,
             };
 
-            try leaf.insert(64, @intCast(initial_text.len), "world", index);
+            try leaf.insert(64, @truncate(initial_text.len), "world", index);
             text_array.clearAndFree(allocator);
-            try leaf.print(allocator, 64, @intCast(initial_text.len + 5), &text_array);
+            try leaf.print(allocator, 64, @truncate(initial_text.len + 5), &text_array);
             try std.testing.expectEqualStrings(expected_text, text_array.items);
         }
     };
@@ -132,9 +146,9 @@ test "LeafNode.remove" {
                 .start = start,
             };
 
-            try leaf.remove(64, @intCast(initial_text.len), index, n);
+            try leaf.remove(64, @truncate(initial_text.len), index, n);
             text_array.clearAndFree(allocator);
-            try leaf.print(allocator, 64, @intCast(initial_text.len - @min(initial_text.len - index, n)), &text_array);
+            try leaf.print(allocator, 64, @truncate(initial_text.len - @min(initial_text.len - index, n)), &text_array);
             try std.testing.expectEqualStrings(expected_text, text_array.items);
         }
     };
@@ -157,7 +171,7 @@ test "LeafNode.remove" {
 }
 
 pub const Node = struct {
-    weight: LeafSize,
+    weight: usize,
     data: union(enum) {
         internal: InternalNode,
         leaf: LeafNode,
@@ -177,14 +191,32 @@ pub const Node = struct {
                 try Node.print(allocator, capacity, nodes, text_array, internal.left);
                 try Node.print(allocator, capacity, nodes, text_array, internal.right);
             },
-            .leaf => |leaf| try leaf.print(allocator, capacity, node.weight, text_array),
+            .leaf => |leaf| try leaf.print(allocator, capacity, @truncate(node.weight), text_array),
+        };
+    }
+
+    pub fn printRange(
+        allocator: Allocator, capacity: LeafSize, nodes: Nodes, text_array: *std.ArrayListUnmanaged(u8), id: Id,
+        index: usize, n: usize,
+    ) !void {
+        if (nodes.get(id)) |node| switch (node.data) {
+            .internal => |internal| {
+                if (index < node.weight) {
+                    try Node.printRange(allocator, capacity, nodes, text_array, internal.left, index, n);
+
+                    if (index + n > node.weight) {
+                        try Node.printRange(allocator, capacity, nodes, text_array, internal.right, 0, index + n - node.weight);
+                    }
+                } else {
+                    try Node.printRange(allocator, capacity, nodes, text_array, internal.right, index - node.weight, n);
+                }
+            },
+            .leaf => |leaf| {
+                try leaf.printRange(allocator, capacity, @truncate(node.weight), text_array, @truncate(index), @truncate(n));
+            },
         };
     }
 };
-
-pub fn len(rope: Rope) usize {
-    return Node.len(rope.nodes, rope.root);
-}
 
 pub fn init(allocator: Allocator, leaf_size: LeafSize, text: []const u8) !Rope {
     var rope = Rope{
@@ -192,8 +224,11 @@ pub fn init(allocator: Allocator, leaf_size: LeafSize, text: []const u8) !Rope {
         .counter = 0,
         .nodes = .empty,
         .root = undefined,
+        .len = undefined,
     };
     rope.root = try rope.build(allocator, text);
+    rope.len = Node.len(rope.nodes, rope.root);
+
     return rope;
 }
 
@@ -203,18 +238,21 @@ test init {
     {
         var rope = try Rope.init(allocator, 64, "");
         defer rope.deinit(allocator);
+
         try std.testing.expectEqual(1, rope.nodes.count());
     }
 
     {
         var rope = try Rope.init(allocator, 64, "abcd" ** 16);
         defer rope.deinit(allocator);
+
         try std.testing.expectEqual(1, rope.nodes.count());
     }
 
     {
         var rope = try Rope.init(allocator, 64, "abcd" ** 16 ++ "z");
         defer rope.deinit(allocator);
+
         try std.testing.expectEqual(3, rope.nodes.count());
     }
 }
@@ -246,7 +284,7 @@ fn newLeaf(rope: *Rope, allocator: Allocator, text: []const u8) !Id {
 
     const id = rope.newId();
     try rope.nodes.put(allocator, id, .{
-        .weight = @intCast(text.len),
+        .weight = text.len,
         .data = .{ .leaf = .{
             .buffer = buffer,
             .start = 0,
@@ -256,11 +294,9 @@ fn newLeaf(rope: *Rope, allocator: Allocator, text: []const u8) !Id {
 }
 
 fn concat(rope: *Rope, allocator: Allocator, left: Id, right: Id) !Id {
-    const left_node = rope.nodes.get(left) orelse return error.MissingId;
-
     const id = rope.newId();
     try rope.nodes.put(allocator, id, .{
-        .weight = left_node.weight,
+        .weight = Node.len(rope.nodes, left),
         .data = .{ .internal = .{
             .left = left,
             .right = right,
@@ -274,11 +310,6 @@ fn build(rope: *Rope, allocator: Allocator, text_chunk: []const u8) !Id {
         return rope.newLeaf(allocator, text_chunk);
     } else {
         const half = @divFloor(text_chunk.len + 1, 2);
-        // const left_leaves = @divFloor(half + self.leaf_size - 1, self.leaf_size);
-
-        // const divider = left_leaves*self.leaf_size;
-        // std.debug.print("half {d} | left {d} | div {d}\n", .{half, left_leaves, divider});
-
         const left_text = text_chunk[0..half];
         const right_text = text_chunk[half..text_chunk.len];
 
@@ -354,7 +385,7 @@ test split {
 
     const Test = struct{
         fn testRopeSplit(
-            text: []const u8, index: LeafSize,
+            text: []const u8, index: usize,
             expected_count: std.AutoHashMapUnmanaged(Id, Node).Size,
         ) !void {
             var rope = try Rope.init(allocator, 64, text);
@@ -371,64 +402,9 @@ test split {
     try Test.testRopeSplit(test_text, 1, 6);
 }
 
-pub fn insert(rope: *Rope, allocator: Allocator, text: []const u8, id: Id, index: usize) !Id {
-    const node = rope.nodes.get(id) orelse return error.MissingId;
-
-    switch (node.data) {
-        .internal => |internal| {
-            if (index < node.weight) {
-                const new_left = try rope.insert(allocator, text, internal.left, index);
-
-                const left_node = rope.nodes.get(new_left) orelse return error.MissingId;
-
-                var node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
-                node_ptr.data.internal.left = new_left;
-                node_ptr.weight = left_node.weight;
-
-                return rope.rebalance(id);
-            } else {
-                const new_right = try rope.insert(allocator, text, internal.right, index - node.weight);
-
-                const node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
-                node_ptr.data.internal.right = new_right;
-
-                return rope.rebalance(id);
-            }
-        },
-        .leaf => {
-            if (node.weight + text.len > rope.leaf_size) {
-                const split_result = try rope.split(allocator, id, index);
-
-                switch (split_result) {
-                    .prefix => {
-                        const inserted_node = try rope.build(allocator, text);
-                        return rope.concat(allocator, inserted_node, id);
-                    },
-                    .suffix => {
-                        const inserted_node = try rope.build(allocator, text);
-                        return rope.concat(allocator, id, inserted_node);
-                    },
-                    .split => |split_ids| {
-                        if (index <= @divFloor(node.weight, 2)) {
-                            const new_left = try rope.insert(allocator, text, split_ids.left, index);
-                            return rope.concat(allocator, new_left, split_ids.right);
-                        } else {
-                            const new_right = try rope.insert(allocator, text, split_ids.right, 0);
-                            return rope.concat(allocator, split_ids.left, new_right);
-                        }
-                    },
-                }
-            } else {
-                const node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
-                var leaf = &node_ptr.data.leaf;
-
-                try leaf.insert(rope.leaf_size, node.weight, text, index);
-                node_ptr.weight += @intCast(text.len);
-
-                return id;
-            }
-        },
-    }
+pub fn insert(rope: *Rope, allocator: Allocator, text: []const u8, index: usize) !void {
+    rope.root = try rope.insertOnNode(allocator, text, rope.root, index);
+    rope.len += text.len;
 }
 
 test insert {
@@ -437,14 +413,14 @@ test insert {
 
     const Test = struct{
         fn testRopeInsert(
-            text: []const u8, insert_text: []const u8, index: LeafSize,
+            text: []const u8, insert_text: []const u8, index: usize,
             expected_count: std.AutoHashMapUnmanaged(Id, Node).Size,
             expected_text: []const u8,
         ) !void {
             var rope = try Rope.init(allocator, 64, text);
             defer rope.deinit(allocator);
 
-            rope.root = try rope.insert(allocator, insert_text, rope.root, index);
+            try rope.insert(allocator, insert_text, index);
             std.testing.expectEqual(expected_count, rope.nodes.count()) catch |err| {
                 rope.printAllNodes(allocator);
                 return err;
@@ -465,9 +441,141 @@ test insert {
     try Test.testRopeInsert(test_text ** 2, " hello ", 1, 7, "a hello bcd" ++ ("abcd" ** 15) ++ "z" ++ test_text);
     try Test.testRopeInsert(test_text, " hello " ** 16, 1, 10, "a" ++ (" hello " ** 16) ++ "bcd" ++ ("abcd" ** 15) ++ "z");
     try Test.testRopeInsert(test_text ++ "z", " hello ", 65, 3, test_text ++ " hello z");
+
+    {
+        var rope = try Rope.init(allocator, 64, "");
+        defer rope.deinit(allocator);
+
+        for (0..10000) |i| rope.insert(allocator, "a", rope.len) catch |err| {
+            std.debug.print("i {d}\n", .{i});
+            return err;
+        };
+    }
 }
 
-pub fn remove(rope: *Rope, allocator: Allocator, id: Id, index: LeafSize, n: LeafSize) !?Id {
+fn insertOnNode(rope: *Rope, allocator: Allocator, text: []const u8, id: Id, index: usize) !Id {
+    const node = rope.nodes.get(id) orelse return error.MissingId;
+
+    switch (node.data) {
+        .internal => |internal| {
+            if (index < node.weight) {
+                const new_left = try rope.insertOnNode(allocator, text, internal.left, index);
+                var node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
+                node_ptr.data.internal.left = new_left;
+                node_ptr.weight = Node.len(rope.nodes, new_left);
+
+                return rope.rebalance(id);
+            } else {
+                const new_right = try rope.insertOnNode(allocator, text, internal.right, index - node.weight);
+                const node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
+                node_ptr.data.internal.right = new_right;
+
+                return rope.rebalance(id);
+            }
+        },
+        .leaf => {
+            if (node.weight + text.len > rope.leaf_size) {
+                switch (try rope.split(allocator, id, index)) {
+                    .prefix => {
+                        const inserted_node = try rope.build(allocator, text);
+                        return rope.concat(allocator, inserted_node, id);
+                    },
+                    .suffix => {
+                        const inserted_node = try rope.build(allocator, text);
+                        return rope.concat(allocator, id, inserted_node);
+                    },
+                    .split => |split_result| {
+                        if (index <= @divFloor(node.weight, 2)) {
+                            const new_left = try rope.insertOnNode(allocator, text, split_result.left, index);
+                            return rope.concat(allocator, new_left, split_result.right);
+                        } else {
+                            const new_right = try rope.insertOnNode(allocator, text, split_result.right, 0);
+                            return rope.concat(allocator, split_result.left, new_right);
+                        }
+                    },
+                }
+            } else {
+                const node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
+                var leaf = &node_ptr.data.leaf;
+
+                try leaf.insert(rope.leaf_size, @truncate(node.weight), text, index);
+                node_ptr.weight += text.len;
+
+                return id;
+            }
+        },
+    }
+}
+
+pub fn remove(rope: *Rope, allocator: Allocator, index: usize, n: usize) !void {
+    if (try rope.removeOnNode(allocator, rope.root, index, n)) |root| {
+        rope.root = root;
+        rope.len -= @min(rope.len, n);
+    } else if (rope.nodes.getPtr(rope.root)) |root| {
+        switch (root.data) {
+            .internal => {
+                rope.root = try rope.newLeaf(allocator, "");
+                rope.len = 0;
+            },
+            .leaf => {
+                root.weight = 0;
+                rope.len = 0;
+            },
+        }
+    } else {
+        rope.root = try rope.newLeaf(allocator, "");
+        rope.len = 0;
+    }
+}
+
+test remove {
+    const allocator = std.testing.allocator;
+    const test_text = "abcd" ** 16 ++ "z";
+
+    const Test = struct{
+        fn testRopeRemove(
+            text: []const u8, index: usize, n: usize,
+            expected_text: []const u8,
+        ) !void {
+            var rope = try Rope.init(allocator, 64, text);
+            defer rope.deinit(allocator);
+
+            try rope.remove(allocator, index, n);
+
+            const printed_text = try rope.print(allocator, rope.root);
+            defer allocator.free(printed_text);
+
+            std.testing.expectEqualStrings(expected_text, printed_text) catch |err| {
+                rope.printAllNodes(allocator);
+                return err;
+            };
+        }
+    };
+
+    try Test.testRopeRemove("a", 0, 1, "");
+
+    const half = @divFloor(test_text.len + 1, 2);
+    const half_complement = test_text.len - half;
+
+    const test_indices = [_]usize{0, 1, half - 1, half, test_text.len, test_text.len + 1};
+    const test_n = [_]usize{0, 1, 2, half, half_complement, test_text.len - 1, test_text.len};
+
+    for (test_indices) |index| for (test_n) |n| {
+        const left: []const u8 = test_text[0..@min(test_text.len, index)];
+        const right: []const u8 = test_text[@min(test_text.len, index + n)..];
+
+        const expected_text = try std.fmt.allocPrint(allocator, "{s}{s}", .{left, right});
+        defer allocator.free(expected_text);
+
+        Test.testRopeRemove(test_text, index, n, expected_text) catch |err| {
+            std.debug.print("left {any} | right {any} | expected {any}\n", .{left, right, expected_text});
+            std.debug.print("index {d} | n {d} | index {d} | [\"{s}\", \"{s}\"]\n", .{index, n, index, left, right});
+            return err;
+        };
+    };
+}
+
+fn removeOnNode(rope: *Rope, allocator: Allocator, id: Id, index: usize, n: usize) !?Id {
     if (n == 0) return id;
 
     const node = rope.nodes.get(id) orelse return error.MissingId;
@@ -478,10 +586,10 @@ pub fn remove(rope: *Rope, allocator: Allocator, id: Id, index: LeafSize, n: Lea
                 var maybe_left: ?Id = internal.left;
                 var maybe_right: ?Id = internal.right;
 
-                maybe_left = try rope.remove(allocator, internal.left, index, @min(n, node.weight - index));
+                maybe_left = try rope.removeOnNode(allocator, internal.left, index, n);
 
                 if (index + n > node.weight) {
-                    maybe_right = try rope.remove(allocator, internal.right, 0, index + n - node.weight);
+                    maybe_right = try rope.removeOnNode(allocator, internal.right, 0, index + n - node.weight);
                 }
 
                 if (maybe_left == null and maybe_right == null) {
@@ -493,15 +601,14 @@ pub fn remove(rope: *Rope, allocator: Allocator, id: Id, index: LeafSize, n: Lea
                 }
 
                 var node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
-                const left_node = rope.nodes.get(maybe_left.?) orelse return error.MissingId;
-                node_ptr.weight = left_node.weight;
+                node_ptr.weight = Node.len(rope.nodes, maybe_left.?);
 
                 node_ptr.data.internal.left = maybe_left.?;
                 node_ptr.data.internal.right = maybe_right.?;
 
                 return try rope.rebalance(id);
             } else {
-                const maybe_right = try rope.remove(allocator, internal.right, index - node.weight, n);
+                const maybe_right = try rope.removeOnNode(allocator, internal.right, index - node.weight, n);
 
                 if (maybe_right) |right| {
                     var node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
@@ -520,52 +627,14 @@ pub fn remove(rope: *Rope, allocator: Allocator, id: Id, index: LeafSize, n: Lea
             var node_ptr = rope.nodes.getPtr(id) orelse return error.MissingId;
             const leaf = &node_ptr.data.leaf;
 
-            const adjusted_n = @min(n, node_ptr.weight);
-            try leaf.remove(rope.leaf_size, node_ptr.weight, index, adjusted_n);
+            const adjusted_n: usize = @min(n, node_ptr.weight - @min(index, node_ptr.weight));
+            try leaf.remove(rope.leaf_size, @truncate(node_ptr.weight), @truncate(index), @truncate(adjusted_n));
+
             node_ptr.weight -= adjusted_n;
 
             return id;
         },
     }
-}
-
-test remove {
-    const allocator = std.testing.allocator;
-    const test_text = "abcd" ** 16 ++ "z";
-
-    const Test = struct{
-        fn testRopeRemove(
-            text: []const u8, index: LeafSize, n: LeafSize,
-            expected_text: []const u8,
-        ) !void {
-            var rope = try Rope.init(allocator, 64, text);
-            defer rope.deinit(allocator);
-
-            if (try rope.remove(allocator, rope.root, index, n)) |root| {
-                rope.root = root;
-            } else return error.RopeEmpty;
-
-            const printed_text = try rope.print(allocator, rope.root);
-            defer allocator.free(printed_text);
-
-            std.testing.expectEqualStrings(expected_text, printed_text) catch |err| {
-                rope.printAllNodes(allocator);
-                return err;
-            };
-        }
-    };
-
-    const half = @divFloor(test_text.len + 1, 2);
-
-    try Test.testRopeRemove(test_text, 0, 0, test_text);
-    try Test.testRopeRemove(test_text, 0, 1, test_text[1..]);
-    try Test.testRopeRemove(test_text, half, 1, test_text[0..half] ++ test_text[half + 1..]);
-    try Test.testRopeRemove(test_text, test_text.len - 1, 1, test_text[0..64]);
-
-    try Test.testRopeRemove(test_text, half - 1, 2, test_text[0..half - 1] ++ test_text[half + 1..]);
-
-    try Test.testRopeRemove(test_text, 0, half, test_text[half..]);
-    try Test.testRopeRemove(test_text, half, test_text.len - half, test_text[0..half]);
 }
 
 fn rebalance(rope: *Rope, id: Id) !Id {
@@ -601,6 +670,8 @@ fn rotateLeft(rope: *Rope, a: Id) !Id {
     a_internal.right = b_internal.left;
     b_internal.left = a;
 
+    b_node.weight = Node.len(rope.nodes, b_internal.left);
+
     return b;
 }
 
@@ -618,11 +689,15 @@ fn rotateRight(rope: *Rope, a: Id) !Id {
     a_internal.left = b_internal.right;
     b_internal.right = a;
 
+    a_node.weight = Node.len(rope.nodes, a_internal.left);
+
     return b;
 }
 
 pub fn print(rope: *const Rope, allocator: Allocator, id: Id) ![]const u8 {
     var text_array = std.ArrayListUnmanaged(u8).empty;
+    defer text_array.deinit(allocator);
+
     try Node.print(allocator, rope.leaf_size, rope.nodes, &text_array, id);
     return text_array.toOwnedSlice(allocator);
 }
@@ -642,7 +717,17 @@ test print {
 
 pub fn printZ(rope: *const Rope, allocator: Allocator) ![:0]const u8 {
     var text_array = std.ArrayListUnmanaged(u8).empty;
+    defer text_array.deinit(allocator);
+
     try Node.print(allocator, rope.leaf_size, rope.nodes, &text_array, rope.root);
+    return text_array.toOwnedSliceSentinel(allocator, 0);
+}
+
+pub fn printRangeZ(rope: *const Rope, allocator: Allocator, index: usize, n: usize) ![:0]const u8 {
+    var text_array = std.ArrayListUnmanaged(u8).empty;
+    defer text_array.deinit(allocator);
+
+    try Node.printRange(allocator, rope.leaf_size, rope.nodes, &text_array, rope.root, index, n);
     return text_array.toOwnedSliceSentinel(allocator, 0);
 }
 
@@ -674,7 +759,7 @@ fn printAllNodes(rope: *const Rope, allocator: Allocator) void {
             var text_array = std.ArrayListUnmanaged(u8).empty;
             defer text_array.deinit(allocator);
 
-            leaf.print(allocator, rope.leaf_size, entry.value_ptr.weight, &text_array) catch return;
+            leaf.print(allocator, rope.leaf_size, @truncate(entry.value_ptr.weight), &text_array) catch return;
             std.debug.print("{d} | start {d} | \"{s}\"\n", .{entry.key_ptr.*, leaf.start, text_array.items});
         },
     };

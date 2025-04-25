@@ -168,6 +168,17 @@ fn drawTextBox(app: *App, id: EntityID, item: RenderQuery, time: u64) !void {
         blink_offset: *u64,
     }) orelse return;
 
+    if (app.world.hasComponent(text_box.text.*, sdl.Surface, "text")) {
+        if (app.world.matchComponents(text_box.text.*, RenderQuery)) |text_entity| {
+            gl.useProgram(text_entity.shader.program);
+
+            gl.disable(.depth_test);
+            try item.shader.load(.empty, app, text_entity.shader, text_box.text.*, text_entity.transform);
+            text_entity.geometry.draw();
+            gl.enable(.depth_test);
+        }
+    }
+
     if (app.world.hasFlag(id, "focused")) {
         const blink_offset = (time - text_box.blink_offset.*) % @as(u32, 1e9);
         if (app.world.matchComponents(text_box.cursor.*, RenderQuery)) |cursor| render_cursor: {
@@ -185,14 +196,5 @@ fn drawTextBox(app: *App, id: EntityID, item: RenderQuery, time: u64) !void {
             cursor.geometry.draw();
             gl.enable(.depth_test);
         }
-    }
-
-    if (app.world.matchComponents(text_box.text.*, RenderQuery)) |text_entity| {
-        gl.useProgram(text_entity.shader.program);
-
-        gl.disable(.depth_test);
-        try item.shader.load(.empty, app, text_entity.shader, text_box.text.*, text_entity.transform);
-        text_entity.geometry.draw();
-        gl.enable(.depth_test);
     }
 }

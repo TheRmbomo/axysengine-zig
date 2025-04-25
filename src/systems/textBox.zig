@@ -1,10 +1,15 @@
 const std = @import("std");
 
+const sdl = @import("sdl2");
+
 const App = @import("../app/index.zig").App;
+const Cursor = @import("../app/index.zig").Cursor;
 const EntityID = @import("../ecs/world.zig").EntityID;
 const glm = @import("../glm/index.zig");
 const Link = @import("../app/Link.zig").Link;
 const TransformQuery = @import("transform.zig").TransformQuery;
+
+const Rope = @import("../Rope.zig");
 
 const TextBoxQuery = struct{
     text_box: void,
@@ -18,31 +23,49 @@ const Child = struct{
     translate: *glm.Vec3,
 };
 
-pub fn updateTextBoxes(app: *App) void {
+pub fn updateTextBoxes(app: *App) !void {
     var list = app.world.queryIds(TextBoxQuery, null) catch return;
     defer list.deinit();
 
     for (list.items) |id| {
-        const text_box = app.world.matchComponents(id, TextBoxQuery) orelse continue;
-        
-        if (app.world.matchComponents(text_box.cursor.*, Child)) |cursor| {
-            if (app.world.hasFlag(id, "update_transform")) {
-                cursor.translate.* = text_box.translate.*;
-                cursor.translate.x += 8;
-                cursor.translate.y += 8;
+        if (!app.world.hasFlag(id, "update_transform")) continue;
 
-                app.world.setFlag(text_box.cursor.*, "update_transform") catch {};
-            }
-        }
+        const input = app.world.matchComponents(id, TextBoxQuery) orelse continue;
+        const text_entity = app.world.matchComponents(input.text.*, struct{
+            rope: *Rope,
+            cursor: *Cursor,
+            font: *sdl.ttf.Font,
+            text: ?*sdl.Surface,
+            translate: *glm.Vec3,
+            scale: *glm.Vec2,
+        }) orelse continue;
 
-        if (app.world.matchComponents(text_box.text.*, Child)) |text_entity| {
-            if (app.world.hasFlag(id, "update_transform")) {
-                text_entity.translate.* = text_box.translate.*;
-                text_entity.translate.x += 8;
-                text_entity.translate.y += 8;
+        text_entity.translate.* = input.translate.*;
+        text_entity.translate.x += 8;
+        text_entity.translate.y += 8;
 
-                app.world.setFlag(text_box.text.*, "update_transform") catch {};
-            }
-        }
+        app.world.setFlag(input.text.*, "update_transform") catch {};
+
+        const cursor_translate = app.world.getComponent(input.cursor.*, glm.Vec3, "translate") orelse return;
+        const text_surface = text_entity.text orelse {
+            cursor_translate.* = input.translate.*;
+            cursor_translate.x += 8;
+            cursor_translate.y += 8;
+            app.world.setFlag(input.cursor.*, "update_transform") catch {};
+            return;
+        };
+
+        const start = text_entity.cursor.start - @as(usize, @intCast(@abs(@min(0, text_entity.cursor.len))));
+        const n = @abs(text_entity.cursor.len);
+
+        const text_string: [:0]const u8 = try text_entity.rope.printRangeZ(app.allocator, 0, start + n);
+        defer app.allocator.free(text_string);
+
+        const size = try text_entity.font.sizeText(text_string);
+        cursor_translate.* = input.translate.*;
+        cursor_translate.x += 8 + @as(f32, @floatFromInt(size.width)) / @as(f32, @floatFromInt(text_surface.ptr.w)) * text_entity.scale.x;
+        cursor_translate.y += 8;
+
+        app.world.setFlag(input.cursor.*, "update_transform") catch {};
     }
 }

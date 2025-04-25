@@ -10,14 +10,14 @@ const Geometry = @import("../gl/geometry.zig").Geometry;
 const createGeometry = @import("../gl/geometry.zig").createGeometry;
 const Primitive = @import("../gl/index.zig").primitives.Primitive;
 const shd = @import("../gl/shader.zig");
-const text = @import("../gl/text.zig");
 const Shader = @import("../gl/shader.zig").Shader;
+const text = @import("../gl/text.zig");
 const glm = @import("../glm/index.zig");
+const Rope = @import("../Rope.zig");
 const systems = @import("../systems/index.zig");
+const editor = @import("./editor.zig");
 pub const Link = @import("Link.zig");
 pub const Node = @import("Node.zig");
-
-const Rope = @import("../Rope.zig");
 
 pub const Window = struct{
     width: i32,
@@ -48,6 +48,13 @@ const MouseMotionHandler = ?*const fn (app: *App, event: sdl.MouseMotionEvent) H
 pub const LastPressed = struct{
     time: error{Unsupported}!std.time.Instant,
     position: glm.Vec2,
+};
+
+pub const Cursor = struct {
+    start: usize = 0,
+    len: isize = 0,
+    column: usize = 0,
+    line_width: f32 = 0,
 };
 
 pub const App = struct {
@@ -174,6 +181,12 @@ pub const App = struct {
     }
 
     pub fn deinit(app: *App) void {
+        var maybe_render_node = app.render_list.first;
+        while (maybe_render_node) |render_node| {
+            maybe_render_node = render_node.next;
+            app.remove(render_node.data);
+        }
+
         app.world.deinit();
         app.render_allocator.deinit();
 
@@ -234,7 +247,74 @@ pub const App = struct {
                     return;
                 }
 
-                if (app.input_focused) |_| {
+                if (app.input_focused) |input_focused| {
+                    switch (key.keycode) {
+                        .right => {
+                            const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
+                            const text_entity = app.world.matchComponents(text_id.*, struct{
+                                rope: *Rope,
+                                cursor: *Cursor,
+                            }) orelse return;
+
+                            var index: isize = @intCast(text_entity.cursor.start);
+                            index += text_entity.cursor.len;
+                            const end: usize = @intCast(@max(0, index));
+                            const step: usize = @min(text_entity.rope.len - end, 1);
+
+                            if (!key.modifiers.get(.left_shift) and !key.modifiers.get(.right_shift)) {
+                                text_entity.cursor.start = end + step;
+                                text_entity.cursor.len = 0;
+                            } else {
+                                text_entity.cursor.len += @intCast(step);
+                            }
+
+                            try editor.updateCursor(app, input_focused);
+                        },
+                        .left => {
+                            const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
+                            const text_entity = app.world.matchComponents(text_id.*, struct{
+                                rope: *Rope,
+                                cursor: *Cursor,
+                            }) orelse return;
+
+                            var index: isize = @intCast(text_entity.cursor.start);
+                            index += text_entity.cursor.len;
+                            const end: usize = @intCast(@max(0, index));
+                            const step: usize = @min(end, 1);
+
+                            if (!key.modifiers.get(.left_shift) and !key.modifiers.get(.right_shift)) {
+                                text_entity.cursor.start = end - step;
+                                text_entity.cursor.len = 0;
+                            } else {
+                                text_entity.cursor.len -= @intCast(step);
+                            }
+
+                            try editor.updateCursor(app, input_focused);
+                        },
+                        .backspace => try editor.backspace(app, input_focused),
+                        .delete => try editor.delete(app, input_focused),
+                        .home => {
+                            const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
+                            const text_entity = app.world.matchComponents(text_id.*, struct{
+                                rope: *Rope,
+                                cursor: *Cursor,
+                            }) orelse return;
+                            text_entity.cursor.start = 0;
+                            text_entity.cursor.len = 0;
+                            try editor.updateCursor(app, input_focused);
+                        },
+                        .end => {
+                            const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
+                            const text_entity = app.world.matchComponents(text_id.*, struct{
+                                rope: *Rope,
+                                cursor: *Cursor,
+                            }) orelse return;
+                            text_entity.cursor.start = text_entity.rope.len;
+                            text_entity.cursor.len = 0;
+                            try editor.updateCursor(app, input_focused);
+                        },
+                        else => {},
+                    }
                     return;
                 }
 
@@ -250,38 +330,7 @@ pub const App = struct {
 
             .text_input => |e| {
                 if (app.input_focused) |input_focused| {
-                    const char: []const u8 = e.text[0..1];
-
-                    const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
-
-                    if (app.world.matchComponents(text_id.*, struct{
-                        rope: *Rope,
-                        font: *sdl.ttf.Font,
-                        text_color: *sdl.Color,
-                        text: *sdl.Surface,
-                        texture: *const gl.Texture,
-                        scale: *glm.Vec2,
-                    })) |text_entity| {
-                        const rope = text_entity.rope;
-                        rope.root = try rope.insert(app.allocator, char, rope.root, rope.len());
-
-                        // std.debug.print("rope count {d}\n", .{rope.nodes.count()});
-
-                        const new_text = try rope.printZ(app.allocator);
-                        defer app.allocator.free(new_text);
-
-                        const old_surface = text_entity.text.*;
-                        const new_text_object = try text.modifyText(
-                            text_entity.font.*, new_text, text_entity.text_color.*, text_entity.texture.*,
-                        );
-
-                        text_entity.text.* = new_text_object.surface;
-                        text_entity.scale.x = new_text_object.aspect * 24.0;
-                        old_surface.destroy();
-
-                        app.world.setFlag(text_id.*, "update_transform") catch {};
-                    }
-
+                    try editor.insertCharacter(app, input_focused, e.text[0..1]);
                     return;
                 }
             },
@@ -481,9 +530,12 @@ pub const App = struct {
             link.destroy(&app.link_end_node_allocator, &app.link_allocator);
         }
 
+        if (app.world.getComponent(id, EntityID, "text")) |text_entity| app.remove(text_entity.*);
+        if (app.world.getComponent(id, EntityID, "cursor")) |cursor_entity| app.remove(cursor_entity.*);
         if (app.world.getComponent(id, sdl.Surface, "text")) |text_surface| text_surface.destroy();
         if (app.world.getComponent(id, gl.Texture, "texture")) |texture| texture.delete();
         if (app.world.getComponent(id, *App.RenderNode, "render_node")) |render_node| app.destroyRenderNode(render_node.*);
+        if (app.world.getComponent(id, Rope, "rope")) |rope| rope.deinit(app.allocator);
 
         _ = app.world.remove(id);
     }

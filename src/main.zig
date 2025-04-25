@@ -162,7 +162,7 @@ fn runApp(allocator: Allocator) !void {
         try systems.updateDrag(&app);
 
         try systems.updateLinks(&app);
-        systems.updateTextBoxes(&app);
+        try systems.updateTextBoxes(&app);
 
         systems.updateTransforms(&app);
 

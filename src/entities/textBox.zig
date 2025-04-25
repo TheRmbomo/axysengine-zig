@@ -5,6 +5,7 @@ const sdl = @import("sdl2");
 const Rope = @import("../Rope.zig");
 const index = @import("./index.zig");
 const App = index.app.App;
+const Cursor = index.app.Cursor;
 const EntityID = index.ecs.EntityID;
 const glm = index.glm;
 const createText = index.gl.createText;
@@ -81,6 +82,9 @@ pub fn createTextBox(app: *App) !void {
 
     const text_id = try app.world.newEntity(.{
         .rope = rope,
+        // logical cursor separate from rendered cursor
+        // Expand to multiple selections
+        .cursor = Cursor{},
         .font = font,
         .text_color = text_color,
         .text = text.surface,
@@ -100,4 +104,5 @@ pub fn createTextBox(app: *App) !void {
     });
     errdefer _ = app.remove(text_id);
     try app.world.setComponent(id, "text", text_id);
+    // dont add text as a render node. It renders when the text box renders
 }

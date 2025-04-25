@@ -29,7 +29,9 @@ pub fn createText(font: sdl.ttf.Font, text: [:0]const u8, color: sdl.Color) !Tex
     };
 }
 
-pub fn modifyText(font: sdl.ttf.Font, text: [:0]const u8, color: sdl.Color, texture: gl.Texture) !Text {
+pub fn modifyText(font: sdl.ttf.Font, text: [:0]const u8, color: sdl.Color, texture: gl.Texture) !?Text {
+    if (text.len == 0) return null;
+
     const new_surface = try font.renderTextBlended(text, color);
     const s = new_surface.ptr;
 

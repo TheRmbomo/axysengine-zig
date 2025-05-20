@@ -15,36 +15,15 @@ const EditorQuery = struct{
     id: EntityID,
     rope: *Rope,
     cursor: *Cursor,
-    font: *sdl.ttf.Font,
+    font: *GlText.Font,
     text_color: *sdl.Color,
     text: ?*sdl.Surface,
-    texture: *const gl.Texture,
+    texture: ?*const gl.Texture,
     scale: *glm.Vec2,
 };
 
-// const Direction = enum{ right, left, down, up };
-
-// pub fn moveCursor(app: *App, input_id: EntityID, direction: Direction) !void {
-//     const text_id = app.world.getComponent(input_id, EntityID, "text") orelse return;
-//     if (app.world.matchComponents(text_id.*, struct{
-//         rope: *Rope,
-//         cursor: *Cursor,
-//         font: *sdl.ttf.Font,
-//     })) |text_entity| switch (direction) {
-//         .right => {
-//
-//         },
-//         .left => {
-//             if (text_entity.cursor.start + text_entity.cursor.len == 0) return;
-//         },
-//         .down => {},
-//         .up => {
-//             if (text_entity.cursor.start + text_entity.cursor.len == 0) return;
-//         },
-//     };
-// }
-
 pub fn insertCharacter(app: *App, input_id: EntityID, text: []const u8) !void {
+    const input_scale = app.world.getComponent(input_id, glm.Vec2, "scale") orelse return;
     const text_id = app.world.getComponent(input_id, EntityID, "text") orelse return;
     const editor = app.world.matchComponents(text_id.*, EditorQuery) orelse return;
 
@@ -60,13 +39,14 @@ pub fn insertCharacter(app: *App, input_id: EntityID, text: []const u8) !void {
         cursor.start += text.len;
     }
 
-    try rerenderText(app, editor);
+    try rerenderText(app, editor, input_scale.x);
     app.world.setFlag(text_id.*, "update_transform") catch {};
 
     try updateCursor(app, input_id);
 }
 
 pub fn backspace(app: *App, input_id: EntityID) !void {
+    const input_scale = app.world.getComponent(input_id, glm.Vec2, "scale") orelse return;
     const text_id = app.world.getComponent(input_id, EntityID, "text") orelse return;
     const editor = app.world.matchComponents(text_id.*, EditorQuery) orelse return;
 
@@ -80,13 +60,14 @@ pub fn backspace(app: *App, input_id: EntityID) !void {
         cursor.start -= 1;
     } else try removeSelection(app.allocator, rope, cursor);
 
-    try rerenderText(app, editor);
+    try rerenderText(app, editor, input_scale.x);
     app.world.setFlag(text_id.*, "update_transform") catch {};
 
     try updateCursor(app, input_id);
 }
 
 pub fn delete(app: *App, input_id: EntityID) !void {
+    const input_scale = app.world.getComponent(input_id, glm.Vec2, "scale") orelse return;
     const text_id = app.world.getComponent(input_id, EntityID, "text") orelse return;
     const editor = app.world.matchComponents(text_id.*, EditorQuery) orelse return;
 
@@ -99,7 +80,7 @@ pub fn delete(app: *App, input_id: EntityID) !void {
         try rope.remove(app.allocator, cursor.start, 1);
     } else try removeSelection(app.allocator, rope, cursor);
 
-    try rerenderText(app, editor);
+    try rerenderText(app, editor, input_scale.x);
     app.world.setFlag(text_id.*, "update_transform") catch {};
 
     try updateCursor(app, input_id);
@@ -114,25 +95,28 @@ fn removeSelection(allocator: Allocator, rope: *Rope, cursor: *Cursor) !void {
     cursor.len = 0;
 }
 
-fn rerenderText(app: *App, editor: EditorQuery) !void {
+fn rerenderText(app: *App, editor: EditorQuery, side_length: f32) !void {
     const new_text = try editor.rope.printZ(app.allocator);
     defer app.allocator.free(new_text);
 
     const maybe_old_surface: ?sdl.Surface = if (editor.text) |text| text.* else null;
 
-    const maybe_new_text_object = try GlText.modifyText(
-        editor.font.*, new_text, editor.text_color.*, editor.texture.*,
+    const maybe_text_object = try if (editor.texture) |texture| GlText.modifyText(
+        editor.font.*, new_text, editor.text_color.*,
+        @intFromFloat(side_length), @intFromFloat(side_length),
+        texture.*,
+    ) else GlText.createText(
+        editor.font.*, new_text, editor.text_color.*,
+        @intFromFloat(side_length), @intFromFloat(side_length),
     );
 
-    if (maybe_new_text_object) |new_text_object| {
-        editor.scale.x = new_text_object.aspect * 24.0;
+    if (maybe_text_object) |text_object| {
         if (editor.text) |text_surface| {
-            text_surface.* = new_text_object.surface;
+            text_surface.* = text_object.surface;
         } else {
-            try app.world.setComponent(editor.id, "text", new_text_object.surface);
+            try app.world.setComponent(editor.id, "text", text_object.surface);
         }
-    } else {
-        editor.scale.x = 0;
+    } else if (editor.text != null) {
         try app.world.removeComponent(editor.id, sdl.Surface, "text");
     }
 
@@ -145,18 +129,18 @@ pub fn updateCursor(app: *App, input_id: EntityID) !void {
         cursor: *EntityID,
         text: *EntityID,
     }) orelse return;
-    const text_entity = app.world.matchComponents(input.text.*, struct{
+    const editor = app.world.matchComponents(input.text.*, struct{
         rope: *Rope,
         cursor: *Cursor,
-        font: *sdl.ttf.Font,
+        font: *GlText.Font,
         text: ?*sdl.Surface,
         scale: *glm.Vec2,
     }) orelse return;
     const cursor_translate = app.world.getComponent(input.cursor.*, glm.Vec3, "translate") orelse return;
 
-    const cursor = text_entity.cursor;
+    const cursor = editor.cursor;
 
-    const text_surface = text_entity.text orelse {
+    const text_surface = editor.text orelse {
         cursor_translate.* = input.translate.*;
         cursor_translate.x += 8;
         cursor_translate.y += 8;
@@ -168,15 +152,15 @@ pub fn updateCursor(app: *App, input_id: EntityID) !void {
     istart += cursor.len;
     const start: usize = @intCast(@max(0, istart));
 
-    const n = @abs(text_entity.cursor.len);
+    const n = @abs(editor.cursor.len);
 
-    const text_string: [:0]const u8 = try text_entity.rope.printRangeZ(app.allocator, 0, start + n);
+    const text_string: [:0]const u8 = try editor.rope.printRangeZ(app.allocator, 0, start + n);
     defer app.allocator.free(text_string);
 
-    const size = try text_entity.font.sizeText(text_string);
+    const size = try editor.font.sdl.sizeText(text_string);
 
     cursor_translate.* = input.translate.*;
-    cursor_translate.x += 8 + @as(f32, @floatFromInt(size.width)) / @as(f32, @floatFromInt(text_surface.ptr.w)) * text_entity.scale.x;
+    cursor_translate.x += 8 + @as(f32, @floatFromInt(size.width)) / @as(f32, @floatFromInt(text_surface.ptr.w)) * editor.scale.x;
     cursor_translate.y += 8;
     app.world.setFlag(input.cursor.*, "update_transform") catch {};
 }

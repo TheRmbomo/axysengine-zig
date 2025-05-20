@@ -11,7 +11,7 @@ const createGeometry = @import("../gl/geometry.zig").createGeometry;
 const Primitive = @import("../gl/index.zig").primitives.Primitive;
 const shd = @import("../gl/shader.zig");
 const Shader = @import("../gl/shader.zig").Shader;
-const text = @import("../gl/text.zig");
+const GlText = @import("../gl/text.zig");
 const glm = @import("../glm/index.zig");
 const Rope = @import("../Rope.zig");
 const systems = @import("../systems/index.zig");
@@ -75,7 +75,7 @@ pub const App = struct {
 
     shader_map: std.StringHashMapUnmanaged(Shader) = .empty,
     geometry_map: std.StringHashMapUnmanaged(Geometry) = .empty,
-    font_map: std.StringHashMapUnmanaged(sdl.ttf.Font) = .empty,
+    font_map: std.StringHashMapUnmanaged(GlText.Font) = .empty,
 
     mouse: glm.Vec2,
     mouse_last_pressed_left: ?LastPressed = null,
@@ -176,7 +176,7 @@ pub const App = struct {
     }
 
     pub fn registerFont(app: *App, key: []const u8, comptime file: [:0]const u8, size: usize) !void {
-        const font = try sdl.ttf.openFont(file, @intCast(size));
+        const font = try GlText.Font.open(file, size);
         try app.font_map.put(app.allocator, key, font);
     }
 
@@ -233,7 +233,6 @@ pub const App = struct {
                     if (app.input_focused) |focused| {
                         app.world.unsetFlag(focused, "focused") catch {};
                         app.input_focused = null;
-                        return;
                     }
 
                     const selections = app.world.queryIds(struct{selected: void}, null) catch return;
@@ -249,6 +248,11 @@ pub const App = struct {
 
                 if (app.input_focused) |input_focused| {
                     switch (key.keycode) {
+                        .@"return",
+                        // I don't know what key return_2 is
+                        .return_2,
+                        .keypad_enter => try editor.insertCharacter(app, input_focused, "\n"),
+
                         .right => {
                             const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
                             const text_entity = app.world.matchComponents(text_id.*, struct{
@@ -527,6 +531,9 @@ pub const App = struct {
                 app.remove(link_entity.arrow_b.*);
             }
 
+            if (link.id == app.active_link) {
+                app.active_link = null;
+            }
             link.destroy(&app.link_end_node_allocator, &app.link_allocator);
         }
 

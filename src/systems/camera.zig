@@ -4,11 +4,6 @@ const App = @import("../app/index.zig").App;
 const glm = @import("../glm/index.zig");
 const EntityID = @import("../ecs/world.zig").EntityID;
 
-pub const Depth = packed struct(u32) {
-    depth: u24,
-    layer: u8,
-};
-
 const UpdateCameraQuery = struct{
     update_projection: void,
     transform: *glm.Mat4,

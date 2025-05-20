@@ -13,6 +13,7 @@ const world = @import("ecs/world.zig");
 const EntityID = @import("ecs/world.zig").EntityID;
 const entities = @import("entities/index.zig");
 const createGeometry = @import("gl/geometry.zig").createGeometry;
+const createText = @import("gl/text.zig").createText;
 const shd = @import("gl/index.zig").shader;
 const primitives = @import("gl/index.zig").primitives;
 const glm = @import("glm/index.zig");
@@ -54,6 +55,8 @@ fn runApp(allocator: Allocator) !void {
     // app.onMouseMove = mouseMove;
 
     try app.registerFont("default", "assets/sesame-futura.ttf", 0x80);
+    const default_font = app.font_map.get("default").?;
+    _ = default_font;
 
     const default_program = gl.createProgram();
     gl.attachShader(default_program, try shd.compile(shd.default_vertex, .vertex, allocator));
@@ -71,12 +74,10 @@ fn runApp(allocator: Allocator) !void {
                 ctx: shd.Shader.Context,
                 _app: *const App, shader: *const shd.Shader, id: EntityID, transform: *const glm.Mat4,
             ) !void {
-                const camera_id = _app.world.getComponent(id, EntityID, "camera")
-                    orelse return error.InvalidItem;
-
+                const camera_id = _app.world.getComponent(id, EntityID, "camera").?;
                 const camera = _app.world.matchComponents(camera_id.*, struct{
                     view_projection_matrix: *glm.Mat4,
-                }) orelse return error.InvalidCamera;
+                }).?;
 
                 camera.view_projection_matrix.mul(transform).load(shader.locations[0]);
 
@@ -106,19 +107,21 @@ fn runApp(allocator: Allocator) !void {
                 _: shd.Shader.Context,
                 _app: *const App, shader: *const shd.Shader, id: EntityID, transform: *const glm.Mat4,
             ) !void {
-                const camera_id = _app.world.getComponent(id, EntityID, "camera")
-                    orelse return error.InvalidItem;
+                const l_tex = gl.getUniformLocation(shader.program, "u_tex");
+
+                const camera_id = _app.world.getComponent(id, EntityID, "camera").?;
 
                 const camera = _app.world.matchComponents(camera_id.*, struct{
                     view_projection_matrix: *glm.Mat4,
-                }) orelse return error.InvalidCamera;
+                }).?;
 
                 camera.view_projection_matrix.mul(transform).load(shader.locations[0]);
 
-                const texture = _app.world.getComponent(id, gl.Texture, "texture")
-                    orelse return;
+                const texture = _app.world.getComponent(id, gl.Texture, "texture").?;
 
+                gl.activeTexture(.texture_0);
                 gl.bindTexture(texture.*, .@"2d");
+                gl.uniform1i(l_tex, 0);
             }
         }.load,
     };
@@ -145,6 +148,37 @@ fn runApp(allocator: Allocator) !void {
         .x = 10,
         .y = @as(f32, @floatFromInt(window_height)) - 10
     }, .red);
+
+    // const square_geometry = app.geometry_map.get("square").?;
+    //
+    // const text = (try createText(
+    //     default_font, "qfpA", .blue,
+    //     @intFromFloat(400), @intFromFloat(400),
+    // )).?;
+
+    // const text_id = app.world.newEntity(.{
+    //     .camera = app.screen_camera,
+    //     .geometry = square_geometry,
+    //     .shader = texture_shader,
+    //
+    //     .translate = glm.Vec3{
+    //         .x = @as(f32, @floatFromInt(window_width))/2,
+    //         .y = @as(f32, @floatFromInt(window_height))/2,
+    //         .z = app.newDepth(),
+    //     },
+    //     .rotate = @as(f32, 0),
+    //     .scale = glm.Vec2{ .x = 400, .y = 400 },
+    //     .local_translate = glm.Vec2.zero,
+    //     .transform = glm.Mat4.identity,
+    //     .inverse_transform = glm.Mat4.identity,
+    //     .update_transform = {},
+    // }) catch return;
+    // errdefer _ = app.remove(text_id);
+    //
+    // try app.prependRenderNode(text_id);
+    //
+    // try app.world.setComponent(text_id, "text", text.surface);
+    // try app.world.setComponent(text_id, "texture", text.texture);
 
     try entities.createTextBox(&app);
 

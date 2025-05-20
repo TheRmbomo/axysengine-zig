@@ -114,7 +114,10 @@ fn drawSelection(app: *App, id: EntityID, item: RenderQuery) !void {
     transform.mulWith(&glm.Mat4.translate(0, 0, -1 * std.math.floatEps(f32)));
 
     var selection_ctx = Shader.Context.empty;
-    selection_ctx.put(app.allocator, "color", &glm.Vec3.cyan) catch {};
+    var color = glm.Vec3.cyan;
+    if (id == app.input_focused) color = .magenta;
+
+    selection_ctx.put(app.allocator, "color", &color) catch {};
     defer selection_ctx.deinit(app.allocator);
 
     try item.shader.load(selection_ctx, app, item.shader, id, &transform);

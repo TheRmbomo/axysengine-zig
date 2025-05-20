@@ -26,11 +26,11 @@ pub fn createTextBox(app: *App) !void {
     const font = app.font_map.get("default")
         orelse return error.MissingFont;
 
-    const rope = try Rope.init(app.allocator, 64, "test");
+    const rope = try Rope.init(app.allocator, 64, "");
     const rope_text = try rope.printZ(app.allocator);
     defer app.allocator.free(rope_text);
 
-    const side: f32 = 0x180.0;
+    const side_length: f32 = 0x180.0;
 
     const id = try app.world.newEntity(.{
         .text_box = {},
@@ -49,7 +49,7 @@ pub fn createTextBox(app: *App) !void {
 
         .translate = glm.Vec3{ .x = 0x60, .y = 0x60, .z = app.newDepth() },
         .rotate = @as(f32, 0),
-        .scale = glm.Vec2{ .x = side, .y = side },
+        .scale = glm.Vec2{ .x = side_length, .y = side_length },
         .local_translate = glm.Vec2{ .x = 0.5, .y = 0.5 },
         .transform = glm.Mat4.identity,
         .inverse_transform = glm.Mat4.identity,
@@ -76,9 +76,16 @@ pub fn createTextBox(app: *App) !void {
     // dont add cursor as a render node. It renders when the text box renders
 
     try app.world.setComponent(id, "cursor", cursor_id);
+    errdefer app.world.removeComponent(id, EntityID, "cursor") catch {};
 
     const text_color = sdl.Color{ .r = 0xFF, .g = 0x00, .b = 0x00 };
-    const text = try createText(font, rope_text, text_color);
+
+    const text_entity_side_length = side_length - 16;
+
+    const maybe_text = try createText(
+        font, rope_text, text_color,
+        @intFromFloat(text_entity_side_length), @intFromFloat(text_entity_side_length),
+    );
 
     const text_id = try app.world.newEntity(.{
         .rope = rope,
@@ -87,8 +94,6 @@ pub fn createTextBox(app: *App) !void {
         .cursor = Cursor{},
         .font = font,
         .text_color = text_color,
-        .text = text.surface,
-        .texture = text.texture,
 
         .camera = app.screen_camera,
         .geometry = square_geometry,
@@ -96,13 +101,22 @@ pub fn createTextBox(app: *App) !void {
 
         .translate = glm.Vec3{ .x = 0x60, .y = 0x60, .z = app.newDepth() },
         .rotate = @as(f32, 0),
-        .scale = glm.Vec2{ .x = text.aspect * 24.0, .y = 24.0 },
+        .scale = glm.Vec2{ .x = text_entity_side_length, .y = text_entity_side_length },
         .local_translate = glm.Vec2{ .x = 0.5, .y = 0.5 },
         .transform = glm.Mat4.identity,
         .inverse_transform = glm.Mat4.identity,
         .update_transform = {},
     });
     errdefer _ = app.remove(text_id);
+
+    if (maybe_text) |text| {
+        // const scale = app.world.getComponent(text_id, glm.Vec2, "scale").?;
+        // scale.x = text.aspect * 24;
+
+        try app.world.setComponent(text_id, "text", text.surface);
+        try app.world.setComponent(text_id, "texture", text.texture);
+    }
+
     try app.world.setComponent(id, "text", text_id);
     // dont add text as a render node. It renders when the text box renders
 }

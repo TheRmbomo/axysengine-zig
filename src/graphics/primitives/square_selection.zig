@@ -1,7 +1,6 @@
 const std = @import("std");
 
-const Primitive = @import("./index.zig").Primitive;
-const intersperseAttributes = @import("./index.zig").intersperseAttributes;
+const Primitive = @import("../Primitive.zig");
 
 // At least 0x.8 to be larger than the base primitive radius
 const inner_radius = 0x.88;
@@ -18,7 +17,7 @@ const E = edge;
 
 pub const square_selection = Primitive{
     .type = .triangles,
-    .array = &intersperseAttributes(2, &[_]f32{
+    .array = &Primitive.intersperseAttributes(2, &[_]f32{
         I, E,
         O, E,
         I, I,

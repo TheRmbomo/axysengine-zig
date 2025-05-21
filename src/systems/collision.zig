@@ -1,13 +1,15 @@
 const std = @import("std");
 
+const graphics = @import("../graphics/index.zig");
+
 const App = @import("../app/index.zig").App;
 const EntityID = @import("../ecs/world.zig").EntityID;
-const glm = @import("../glm/index.zig");
+
 const HeldQuery = @import("drag.zig").HeldQuery;
 
 pub const CollideQuery = struct{
-    transform: *glm.Mat4,
-    inverse_transform: *glm.Mat4,
+    transform: *graphics.Mat4,
+    inverse_transform: *graphics.Mat4,
     collides: void,
     collision_local_radius_sq: *f32,
     camera: *EntityID,
@@ -59,7 +61,7 @@ fn findCameraIntersections(app: *App, camera_id: EntityID, find_list: std.ArrayL
         const point = point4.vec2();
 
         if (point.len2() > item.collision_local_radius_sq.*) continue;
-        if (app.world.getComponent(id, *const fn (*App, EntityID, glm.Vec2) bool, "collision_point_fn")) |collision_fn_ptr| {
+        if (app.world.getComponent(id, *const fn (*App, EntityID, graphics.Vec2) bool, "collision_point_fn")) |collision_fn_ptr| {
             if (!collision_fn_ptr.*(app, id, point)) continue;
         }
 

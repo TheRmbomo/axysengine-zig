@@ -1,19 +1,21 @@
 const std = @import("std");
 
+const graphics = @import("../graphics/index.zig");
+
 const App = @import("../app/index.zig").App;
 const EntityID = @import("../ecs/world.zig").EntityID;
-const glm = @import("../glm/index.zig");
 const Link = @import("../app/Link.zig").Link;
+
 const TransformQuery = @import("transform.zig").TransformQuery;
 
 const LinkStrokeQuery = struct{
     link: *const App.LinkPtr,
     update_link: void,
 
-    translate: *glm.Vec3,
+    translate: *graphics.Vec3,
     rotate: *f32,
-    scale: *glm.Vec2,
-    local_translate: *glm.Vec2,
+    scale: *graphics.Vec2,
+    local_translate: *graphics.Vec2,
 
     camera: *EntityID,
 
@@ -24,10 +26,10 @@ const LinkStrokeQuery = struct{
 };
 
 const ArrowTransform = struct{
-    translate: *glm.Vec3,
+    translate: *graphics.Vec3,
     rotate: *f32,
-    scale: *glm.Vec2,
-    local_translate: *glm.Vec2,
+    scale: *graphics.Vec2,
+    local_translate: *graphics.Vec2,
 };
 
 pub fn updateLinks(app: *App) !void {
@@ -39,16 +41,16 @@ pub fn updateLinks(app: *App) !void {
         const arrow_a_id = stroke.arrow_a.*;
         const arrow_b_id = stroke.arrow_b.*;
 
-        const begin_translate: glm.Vec2 =
+        const begin_translate: graphics.Vec2 =
             if (stroke.node_a.*) |node_a|
-                if (app.world.getComponent(node_a, glm.Vec3, "translate")) |translate|
+                if (app.world.getComponent(node_a, graphics.Vec3, "translate")) |translate|
                     translate.vec2()
                 else return
             else return;
 
-        const end_translate: glm.Vec2 = (
+        const end_translate: graphics.Vec2 = (
             if (stroke.node_b.*) |node_b|
-            if (app.world.getComponent(node_b, glm.Vec3, "translate")) |translate|
+            if (app.world.getComponent(node_b, graphics.Vec3, "translate")) |translate|
             translate.vec2()
             else null
             else null

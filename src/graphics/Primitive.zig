@@ -1,24 +1,24 @@
 const std = @import("std");
 const gl = @import("gl");
 
-pub const circle_selection = @import("./circleSelection.zig").circle_selection;
-pub const square_selection = @import("./squareSelection.zig").square_selection;
+pub const circle_selection = @import("primitives/circle_selection.zig").circle_selection;
+pub const square_selection = @import("primitives/square_selection.zig").square_selection;
 
-pub const Primitive = struct {
-    dimensions: u8 = 2,
-    type: gl.PrimitiveType,
-    array: []const f32,
-    indices: []const u32,
-    usage: gl.BufferUsage = .static_draw,
-};
+const Primitive = @This();
+
+dimensions: u8 = 2,
+type: gl.PrimitiveType,
+array: []const f32,
+indices: []const u32,
+usage: gl.BufferUsage = .static_draw,
+
+pub fn stride(dimensions: u8) u8 { return dimensions + 2; }
 
 pub fn intersperseAttributes(
     dimensions: u8,
     position: []const f32,
     maybe_texture: ?[]const f32,
 ) [position.len + position.len / dimensions * 2]f32 {
-    const stride = dimensions + 2;
-
     if (@rem(position.len, dimensions) != 0) {
         @compileError("Invalid dimensions");
     }
@@ -33,17 +33,19 @@ pub fn intersperseAttributes(
         @compileError("Invalid length of texture array.");
     };
 
-    var result: [items*stride]f32 = undefined;
+    const s = stride(dimensions);
+
+    var result: [items*s]f32 = undefined;
     for (0..items) |i| {
         for (0..dimensions) |d| {
-            result[i*stride + d] = position[i*dimensions + d];
+            result[i*s + d] = position[i*dimensions + d];
         }
 
         for (0..2) |t| {
             if (maybe_texture) |texture| {
-                result[i*stride + dimensions + t] = texture[i*dimensions + t];
+                result[i*s + dimensions + t] = texture[i*dimensions + t];
             } else {
-                result[i*stride + dimensions + t] = 0;
+                result[i*s + dimensions + t] = 0;
             }
         }
     }
@@ -158,4 +160,3 @@ pub const arrow = Primitive{
         0, 1, 2, 3, 4, 5,
     },
 };
-

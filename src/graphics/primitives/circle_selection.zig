@@ -1,7 +1,6 @@
 const std = @import("std");
 
-const Primitive = @import("./index.zig").Primitive;
-const intersperseAttributes = @import("./index.zig").intersperseAttributes;
+const Primitive = @import("../Primitive.zig");
 
 const quadrant_start_factor = 4;
 const layer_vertices = vertices: {
@@ -27,7 +26,7 @@ const outer_radius = inner_radius + stroke;
 
 pub const circle_selection = Primitive{
     .type = .triangles,
-    .array = &intersperseAttributes(2, circle_selection: {
+    .array = &Primitive.intersperseAttributes(2, circle_selection: {
         const layer_quadrant_vertices = @divFloor(layer_vertices, 4);
 
         const radians_quarter = std.math.tau / 4.0;

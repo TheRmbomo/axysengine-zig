@@ -2,23 +2,18 @@ const std = @import("std");
 
 const gl = @import("gl");
 
-const index = @import("./index.zig");
-const App = index.app.App;
-const Node = index.app.Node;
-const EntityID = index.ecs.EntityID;
-const glm = index.glm;
+const graphics = @import("../graphics/index.zig");
+
+const App = @import("../app/App.zig");
+const Node = @import("../app/Node.zig");
+const EntityID = @import("../ecs/index.zig").EntityID;
 
 pub fn createActiveLink(app: *App, start_id: EntityID) !void {
     if (app.active_link) |_| return;
 
-    const square_geometry = app.geometry_map.get("square")
-        orelse return error.MissingGeometry;
-
-    const arrow_geometry = app.geometry_map.get("arrow")
-        orelse return error.MissingGeometry;
-
-    const default_shader = app.shader_map.get("default")
-        orelse return error.MissingShader;
+    const square_geometry = app.geometry_map.get("square").?;
+    const arrow_geometry = app.geometry_map.get("arrow").?;
+    const default_shader = app.shader_map.get("default").?;
 
     const link_ptr: App.LinkPtr = try app.link_allocator.create();
     errdefer app.link_allocator.destroy(link_ptr);
@@ -36,12 +31,7 @@ pub fn createActiveLink(app: *App, start_id: EntityID) !void {
 
     link_ptr.end_a = start_link;
 
-    const start_node = node: {
-        const node = app.world.getComponent(start_id, *Node, "node")
-            orelse return error.InvalidNode;
-        break :node node.*;
-    };
-
+    const start_node = app.world.getComponent(start_id, *Node, "node").?.*;
     start_link.data.node = start_node;
     start_node.links.append(start_link);
     errdefer start_node.links.remove(start_link);
@@ -53,16 +43,16 @@ pub fn createActiveLink(app: *App, start_id: EntityID) !void {
         .node_b = @as(?EntityID, null),
 
         .camera = app.world_camera,
-        .color = glm.Vec3.green,
+        .color = graphics.Vec3.green,
         .geometry = square_geometry,
         .shader = default_shader,
 
-        .translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
+        .translate = graphics.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
         .rotate = @as(f32, 0),
-        .scale = glm.Vec2.one,
-        .local_translate = glm.Vec2.zero,
-        .transform = glm.Mat4.identity,
-        .inverse_transform = glm.Mat4.identity,
+        .scale = graphics.Vec2.one,
+        .local_translate = graphics.Vec2.zero,
+        .transform = graphics.Mat4.identity,
+        .inverse_transform = graphics.Mat4.identity,
         .update_transform = {},
     });
     app.active_link = link_stroke_id;
@@ -74,32 +64,32 @@ pub fn createActiveLink(app: *App, start_id: EntityID) !void {
 
     const arrow_a_id = try app.world.newEntity(.{
         .camera = app.world_camera,
-        .color = glm.Vec3.green,
+        .color = graphics.Vec3.green,
         .geometry = arrow_geometry,
         .shader = default_shader,
 
-        .translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
+        .translate = graphics.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
         .rotate = @as(f32, 0),
-        .scale = glm.Vec2.one,
-        .local_translate = glm.Vec2.zero,
-        .transform = glm.Mat4.identity,
-        .inverse_transform = glm.Mat4.identity,
+        .scale = graphics.Vec2.one,
+        .local_translate = graphics.Vec2.zero,
+        .transform = graphics.Mat4.identity,
+        .inverse_transform = graphics.Mat4.identity,
         .update_transform = {},
     });
     errdefer _ = app.remove(arrow_a_id);
 
     const arrow_b_id = try app.world.newEntity(.{
         .camera = app.world_camera,
-        .color = glm.Vec3.green,
+        .color = graphics.Vec3.green,
         .geometry = arrow_geometry,
         .shader = default_shader,
 
-        .translate = glm.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
+        .translate = graphics.Vec3{ .x = 0, .y = 0, .z = app.newDepth() },
         .rotate = @as(f32, 0),
-        .scale = glm.Vec2.one,
-        .local_translate = glm.Vec2.zero,
-        .transform = glm.Mat4.identity,
-        .inverse_transform = glm.Mat4.identity,
+        .scale = graphics.Vec2.one,
+        .local_translate = graphics.Vec2.zero,
+        .transform = graphics.Mat4.identity,
+        .inverse_transform = graphics.Mat4.identity,
         .update_transform = {},
     });
     errdefer _ = app.remove(arrow_b_id);

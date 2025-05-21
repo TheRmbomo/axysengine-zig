@@ -1,15 +1,16 @@
 const std = @import("std");
 
+const graphics = @import("../graphics/index.zig");
+
 const App = @import("../app/index.zig").App;
-const glm = @import("../glm/index.zig");
 const EntityID = @import("../ecs/world.zig").EntityID;
 
 const UpdateCameraQuery = struct{
     update_projection: void,
-    transform: *glm.Mat4,
-    projection_scale: *glm.Vec2,
-    view_projection_matrix: *glm.Mat4,
-    inverse_view_projection_matrix: *glm.Mat4,
+    transform: *graphics.Mat4,
+    projection_scale: *graphics.Vec2,
+    view_projection_matrix: *graphics.Mat4,
+    inverse_view_projection_matrix: *graphics.Mat4,
 };
 
 pub fn updateCameras(app: *App) !void {

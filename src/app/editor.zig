@@ -4,26 +4,26 @@ const Allocator = std.mem.Allocator;
 const gl = @import("gl");
 const sdl = @import("sdl2");
 
+const graphics = @import("../graphics/index.zig");
+
 const EntityID = @import("../ecs/world.zig").EntityID;
-const GlText = @import("../gl/text.zig");
-const glm = @import("../glm/index.zig");
 const Rope = @import("../Rope.zig");
-const App = @import("./index.zig").App;
-const Cursor = @import("./index.zig").Cursor;
+const App = @import("index.zig").App;
+const Cursor = @import("index.zig").Cursor;
 
 const EditorQuery = struct{
     id: EntityID,
     rope: *Rope,
     cursor: *Cursor,
-    font: *GlText.Font,
+    font: *graphics.Font,
     text_color: *sdl.Color,
     text: ?*sdl.Surface,
-    texture: ?*const gl.Texture,
-    scale: *glm.Vec2,
+    texture: ?*graphics.Texture,
+    scale: *graphics.Vec2,
 };
 
 pub fn insertCharacter(app: *App, input_id: EntityID, text: []const u8) !void {
-    const input_scale = app.world.getComponent(input_id, glm.Vec2, "scale") orelse return;
+    const input_scale = app.world.getComponent(input_id, graphics.Vec2, "scale") orelse return;
     const text_id = app.world.getComponent(input_id, EntityID, "text") orelse return;
     const editor = app.world.matchComponents(text_id.*, EditorQuery) orelse return;
 
@@ -46,7 +46,7 @@ pub fn insertCharacter(app: *App, input_id: EntityID, text: []const u8) !void {
 }
 
 pub fn backspace(app: *App, input_id: EntityID) !void {
-    const input_scale = app.world.getComponent(input_id, glm.Vec2, "scale") orelse return;
+    const input_scale = app.world.getComponent(input_id, graphics.Vec2, "scale") orelse return;
     const text_id = app.world.getComponent(input_id, EntityID, "text") orelse return;
     const editor = app.world.matchComponents(text_id.*, EditorQuery) orelse return;
 
@@ -67,7 +67,7 @@ pub fn backspace(app: *App, input_id: EntityID) !void {
 }
 
 pub fn delete(app: *App, input_id: EntityID) !void {
-    const input_scale = app.world.getComponent(input_id, glm.Vec2, "scale") orelse return;
+    const input_scale = app.world.getComponent(input_id, graphics.Vec2, "scale") orelse return;
     const text_id = app.world.getComponent(input_id, EntityID, "text") orelse return;
     const editor = app.world.matchComponents(text_id.*, EditorQuery) orelse return;
 
@@ -100,15 +100,18 @@ fn rerenderText(app: *App, editor: EditorQuery, side_length: f32) !void {
     defer app.allocator.free(new_text);
 
     const maybe_old_surface: ?sdl.Surface = if (editor.text) |text| text.* else null;
+    defer if (maybe_old_surface) |old_surface| old_surface.destroy();
 
-    const maybe_text_object = try if (editor.texture) |texture| GlText.modifyText(
-        editor.font.*, new_text, editor.text_color.*,
-        @intFromFloat(side_length), @intFromFloat(side_length),
-        texture.*,
-    ) else GlText.createText(
-        editor.font.*, new_text, editor.text_color.*,
-        @intFromFloat(side_length), @intFromFloat(side_length),
-    );
+    const maybe_text_object: ?graphics.Text = try if (editor.texture) |texture|
+        graphics.Text.modify(
+            editor.font.*, new_text, editor.text_color.*,
+            @intFromFloat(side_length), @intFromFloat(side_length),
+            texture,
+        ) else
+        graphics.Text.create(
+            editor.font.*, new_text, editor.text_color.*,
+            @intFromFloat(side_length), @intFromFloat(side_length),
+        );
 
     if (maybe_text_object) |text_object| {
         if (editor.text) |text_surface| {
@@ -116,27 +119,37 @@ fn rerenderText(app: *App, editor: EditorQuery, side_length: f32) !void {
         } else {
             try app.world.setComponent(editor.id, "text", text_object.surface);
         }
-    } else if (editor.text != null) {
-        try app.world.removeComponent(editor.id, sdl.Surface, "text");
-    }
+        
+        if (editor.texture == null) {
+            try app.world.setComponent(editor.id, "texture", text_object.texture);
+        }
+    } else {
+        if (editor.text != null) {
+            try app.world.removeComponent(editor.id, sdl.Surface, "text");
+        }
 
-    if (maybe_old_surface) |old_surface| old_surface.destroy();
+        if (editor.texture != null) {
+            try app.world.removeComponent(editor.id, graphics.Texture, "texture");
+        }
+    }
 }
 
 pub fn updateCursor(app: *App, input_id: EntityID) !void {
     const input = app.world.matchComponents(input_id, struct{
-        translate: *glm.Vec3,
+        translate: *graphics.Vec3,
         cursor: *EntityID,
         text: *EntityID,
     }) orelse return;
+
     const editor = app.world.matchComponents(input.text.*, struct{
         rope: *Rope,
         cursor: *Cursor,
-        font: *GlText.Font,
+        font: *graphics.Font,
         text: ?*sdl.Surface,
-        scale: *glm.Vec2,
+        scale: *graphics.Vec2,
     }) orelse return;
-    const cursor_translate = app.world.getComponent(input.cursor.*, glm.Vec3, "translate") orelse return;
+
+    const cursor_translate = app.world.getComponent(input.cursor.*, graphics.Vec3, "translate") orelse return;
 
     const cursor = editor.cursor;
 

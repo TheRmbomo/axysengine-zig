@@ -1,18 +1,16 @@
 const std = @import("std");
 
-const index = @import("./index.zig");
-const App = index.app.App;
-const EntityID = index.ecs.EntityID;
-const glm = index.glm;
-const createGeometry = index.gl.createGeometry;
-const Primitive = index.gl.primitives.Primitive;
+const graphics = @import("../graphics/index.zig");
 
-pub fn createShape(app: *App, primitive: Primitive, translate: glm.Vec2, color: glm.Vec3) !void {
-    const default_shader = app.shader_map.get("default")
-        orelse return error.MissingShader;
+const App = @import("../app/App.zig");
 
-    const geometry = try createGeometry(app.allocator, primitive);
-    errdefer geometry.deinit(app.allocator);
+pub fn createShape(app: *App, primitive: graphics.Primitive, translate: graphics.Vec2, color: graphics.Vec3) !void {
+    const default_shader = app.shader_map.get("default").?;
+
+    var geometry = try graphics.Geometry.create(app.allocator);
+    errdefer geometry.destroy(app.allocator);
+
+    try geometry.loadPrimitive(primitive);
 
     const id = try app.world.newEntity(.{
         .camera = app.world_camera,
@@ -22,10 +20,10 @@ pub fn createShape(app: *App, primitive: Primitive, translate: glm.Vec2, color: 
 
         .translate = translate.vec3(app.newDepth()),
         .rotate = @as(f32, 0),
-        .scale = glm.Vec2{ .x = 1, .y = 1 },
-        .local_translate = glm.Vec2.zero,
-        .transform = glm.Mat4.identity,
-        .inverse_transform = glm.Mat4.identity,
+        .scale = graphics.Vec2{ .x = 1, .y = 1 },
+        .local_translate = graphics.Vec2.zero,
+        .transform = graphics.Mat4.identity,
+        .inverse_transform = graphics.Mat4.identity,
         .update_transform = {},
     });
     errdefer _ = app.remove(id);

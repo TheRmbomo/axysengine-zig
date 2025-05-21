@@ -2,26 +2,19 @@ const std = @import("std");
 
 const gl = @import("gl");
 
-const index = @import("./index.zig");
-const App = index.app.App;
-const EntityID = index.ecs.EntityID;
-const glm = index.glm;
-const createGeometry = index.gl.createGeometry;
-const Primitive = index.gl.primitives.Primitive;
+const index = @import("index.zig");
+const graphics = @import("../graphics/index.zig");
+
+const App = @import("../app/App.zig");
 
 pub fn createText(
     app: *App,
-    translate: glm.Vec2, scale: glm.Vec2,
-    texture: gl.Texture
+    translate: graphics.Vec2, scale: graphics.Vec2,
+    texture: graphics.Texture
 ) !void {
-    const shader = app.shader_map.get("texture")
-        orelse return error.MissingShader;
-
-    const square_geometry = app.geometry_map.get("square")
-        orelse return error.MissingGeometry;
-
-    const selection_geometry = app.geometry_map.get("square_selection")
-        orelse return error.MissingGeometry;
+    const shader = app.shader_map.get("texture").?;
+    const square_geometry = app.geometry_map.get("square").?;
+    const selection_geometry = app.geometry_map.get("square_selection").?;
 
     const id = try app.world.newEntity(.{
         .collides = {},
@@ -38,9 +31,9 @@ pub fn createText(
         .translate = translate.vec3(app.newDepth()),
         .rotate = @as(f32, 0),
         .scale = scale,
-        .local_translate = glm.Vec2.zero,
-        .transform = glm.Mat4.identity,
-        .inverse_transform = glm.Mat4.identity,
+        .local_translate = graphics.Vec2.zero,
+        .transform = graphics.Mat4.identity,
+        .inverse_transform = graphics.Mat4.identity,
         .update_transform = {},
     });
     errdefer _ = app.remove(id);

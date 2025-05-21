@@ -2,30 +2,18 @@ const std = @import("std");
 
 const gl = @import("gl");
 
-const index = @import("./index.zig");
-const App = index.app.App;
-const EntityID = index.ecs.EntityID;
-const glm = index.glm;
-const createText = index.gl.createText;
+const graphics = @import("../graphics/index.zig");
+
+const App = @import("../app/App.zig");
+const EntityID = @import("../ecs/index.zig").EntityID;
 
 pub fn createNode(app: *App) !EntityID {
-    const circle_geometry = app.geometry_map.get("circle")
-        orelse return error.MissingGeometry;
-
-    // const square_geometry = app.geometry_map.get("square")
-    //        orelse return error.MissingGeometry;
-
-    const default_shader = app.shader_map.get("default")
-        orelse return error.MissingShader;
-
-    const selection_geometry = app.geometry_map.get("circle_selection")
-        orelse return error.MissingGeometry;
-
-    // const texture_shader = app.shader_map.get("texture")
-    //        orelse return error.MissingShader;
-
-    // const font = app.font_map.get("default")
-    //     orelse return error.MissingFont;
+    const circle_geometry = app.geometry_map.get("circle").?;
+    // const square_geometry = app.geometry_map.get("square").?;
+    const default_shader = app.shader_map.get("default").?;
+    const selection_geometry = app.geometry_map.get("circle_selection").?;
+    // const texture_shader = app.shader_map.get("texture").?;
+    // const font = app.font_map.get("default").?;
 
     const node_node_ptr: *App.NodeNode = try app.node_node_allocator.create();
     errdefer app.node_node_allocator.destroy(node_node_ptr);
@@ -52,16 +40,16 @@ pub fn createNode(app: *App) !EntityID {
         // .texture = text.texture,
 
         .camera = app.world_camera,
-        .color = glm.Vec3.blue,
+        .color = graphics.Vec3.blue,
         .geometry = circle_geometry,
         .shader = default_shader,
 
         .translate = node_translate,
         .rotate = @as(f32, 0),
-        .scale = glm.Vec2.one,
-        .local_translate = glm.Vec2.zero,
-        .transform = glm.Mat4.identity,
-        .inverse_transform = glm.Mat4.identity,
+        .scale = graphics.Vec2.one,
+        .local_translate = graphics.Vec2.zero,
+        .transform = graphics.Mat4.identity,
+        .inverse_transform = graphics.Mat4.identity,
         .update_transform = {},
     });
     errdefer _ = app.remove(node_id);
@@ -75,13 +63,13 @@ pub fn createNode(app: *App) !EntityID {
     //
     //     .translate = node_translate,
     //     .rotate = @as(f32, 0),
-    //     .scale = glm.Vec2{
+    //     .scale = graphics.Vec2{
     //         .x = text_factor * text_aspect,
     //         .y = -text_factor,
     //     },
-    //     .local_translate = glm.Vec2.zero,
-    //     .transform = glm.Mat4.identity,
-    //     .inverse_transform = glm.Mat4.identity,
+    //     .local_translate = graphics.Vec2.zero,
+    //     .transform = graphics.Mat4.identity,
+    //     .inverse_transform = graphics.Mat4.identity,
     //     .update_transform = {},
     // });
     // errdefer _ = app.remove(text_id);

@@ -1,6 +1,6 @@
 const std = @import("std");
 
-const glm = @import("glm/index.zig");
+const graphics = @import("graphics/index.zig");
 
 const App = @import("app/index.zig").App;
 const EntityID = @import("ecs/world.zig").EntityID;
@@ -104,15 +104,15 @@ pub const springVec2Context = SpringTypeContext{
     .update = struct{
         pub fn update(spring: *const SpringQuery, app: *App, dt: f32) error{OutOfMemory}!void {
             const component = app.world.getComponent(
-                spring.spring_target.*, glm.Vec2, spring.field.*
+                spring.spring_target.*, graphics.Vec2, spring.field.*
             ) orelse {
                 _ = app.world.remove(spring.id);
                 return;
             };
 
             const spring_data = app.world.matchComponents(spring.id, struct{
-                velocity: *glm.Vec2,
-                rest_target: *glm.Vec2,
+                velocity: *graphics.Vec2,
+                rest_target: *graphics.Vec2,
             }) orelse {
                 _ = app.world.remove(spring.id);
                 return;
@@ -138,15 +138,15 @@ pub const springVec2Context = SpringTypeContext{
     .cleanup = struct{
         pub fn cleanup(spring: *const SpringQuery, app: *App) error{OutOfMemory}!void {
             const component = app.world.getComponent(
-                spring.spring_target.*, glm.Vec2, spring.field.*
+                spring.spring_target.*, graphics.Vec2, spring.field.*
             ) orelse {
                 _ = app.world.remove(spring.id);
                 return;
             };
 
             const spring_data = app.world.matchComponents(spring.id, struct{
-                velocity: *glm.Vec2,
-                rest_target: *glm.Vec2,
+                velocity: *graphics.Vec2,
+                rest_target: *graphics.Vec2,
             }) orelse {
                 _ = app.world.remove(spring.id);
                 return;

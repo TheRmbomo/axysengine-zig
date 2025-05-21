@@ -7,7 +7,7 @@ type: Type = .label,
 links: std.DoublyLinkedList(Link.LinkEnd) = .{},
 ptr: *App.NodeNode,
 
-pub const Type = enum{
+pub const Type = enum {
     label,
     text,
 };

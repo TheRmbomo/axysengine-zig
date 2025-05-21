@@ -1,9 +1,10 @@
 const std = @import("std");
 
+const graphics = @import("../graphics/index.zig");
+
 const App = @import("../app/index.zig").App;
 const Node = @import("../app/Node.zig");
 const EntityID = @import("../ecs/world.zig").EntityID;
-const glm = @import("../glm/index.zig");
 
 pub const HeldQuery = struct{
     id: EntityID,
@@ -18,8 +19,8 @@ pub fn updateDrag(app: *App) !void {
         for (held_query_list.items) |id| {
             const held_data = app.world.matchComponents(id, struct{
                 update_transform: void,
-                translate: *glm.Vec3,
-                hold_offset: *glm.Vec2,
+                translate: *graphics.Vec3,
+                hold_offset: *graphics.Vec2,
                 camera: *EntityID,
             }) orelse continue;
 

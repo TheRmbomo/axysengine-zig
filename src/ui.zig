@@ -1,8 +1,9 @@
 const std = @import("std");
 
+const graphics = @import("graphics/index.zig");
+
 const App = @import("app/index.zig").App;
 const EntityID = @import("ecs/world.zig").EntityID;
-const glm = @import("glm/index.zig");
 
 const SwapCameraKey = "swap_camera";
 
@@ -25,8 +26,8 @@ fn moveToModal(app: *App, id: EntityID, modal_camera: EntityID, world_camera: En
     try app.world.setComponent(id, "camera", modal_camera);
     errdefer app.world.setComponent(id, "camera", world_camera) catch {};
 
-    const translate = app.world.getComponent(id, glm.Vec2, "translate") orelse return error.MissingComponent;
-    const scale = app.world.getComponent(id, glm.Vec2, "scale") orelse return error.MissingComponent;
+    const translate = app.world.getComponent(id, graphics.Vec2, "translate") orelse return error.MissingComponent;
+    const scale = app.world.getComponent(id, graphics.Vec2, "scale") orelse return error.MissingComponent;
 
     const cache = try app.world.newEntity(.{
         .translate = translate.*,
@@ -57,11 +58,11 @@ fn returnFromModal(app: *App, id: EntityID, modal_camera: EntityID, world_camera
     const swap_id_ptr = app.world.getComponent(id, EntityID, "swap_id") orelse return error.MissingComponent;
     var swap_id = swap_id_ptr.*;
 
-    const current_translate = app.world.getComponent(id, glm.Vec2, "translate") orelse return error.MissingComponent;
-    const current_scale = app.world.getComponent(id, glm.Vec2, "scale") orelse return error.MissingComponent;
+    const current_translate = app.world.getComponent(id, graphics.Vec2, "translate") orelse return error.MissingComponent;
+    const current_scale = app.world.getComponent(id, graphics.Vec2, "scale") orelse return error.MissingComponent;
 
-    const target_translate = app.world.getComponent(swap_id, glm.Vec2, "translate") orelse return error.MissingComponent;
-    const target_scale = app.world.getComponent(swap_id, glm.Vec2, "scale") orelse return error.MissingComponent;
+    const target_translate = app.world.getComponent(swap_id, graphics.Vec2, "translate") orelse return error.MissingComponent;
+    const target_scale = app.world.getComponent(swap_id, graphics.Vec2, "scale") orelse return error.MissingComponent;
 
     try app.world.setComponent(id, "translate", target_translate.*);
     errdefer app.world.setComponent(id, "translate", current_translate.*) catch {};
@@ -86,31 +87,31 @@ fn returnFromModal(app: *App, id: EntityID, modal_camera: EntityID, world_camera
 
 // pub fn startCameraInterpolation(app: *App, entity_id: EntityID, target_camera_id: EntityID) !void {
 //     const entity = app.world.matchComponents(entity_id, struct{
-//         translate: *glm.Vec2,
-//         scale: *glm.Vec2,
-//         transform: *glm.Mat4,
-//         inverse_transform: *glm.Mat4,
+//         translate: *graphics.Vec2,
+//         scale: *graphics.Vec2,
+//         transform: *graphics.Mat4,
+//         inverse_transform: *graphics.Mat4,
 //         camera: *EntityID,
 //     }) orelse return;
 //
 //     const source_camera = app.world.matchComponents(entity.camera.*, struct{
-//         translate: *glm.Vec2,
-//         scale: *glm.Vec2,
-//         transform: *glm.Mat4,
-//         inverse_transform: *glm.Mat4,
-//         projection_scale: *glm.Vec2,
-//         view_projection_matrix: *glm.Mat4,
-//         inverse_view_projection_matrix: *glm.Mat4,
+//         translate: *graphics.Vec2,
+//         scale: *graphics.Vec2,
+//         transform: *graphics.Mat4,
+//         inverse_transform: *graphics.Mat4,
+//         projection_scale: *graphics.Vec2,
+//         view_projection_matrix: *graphics.Mat4,
+//         inverse_view_projection_matrix: *graphics.Mat4,
 //     }) orelse return;
 //
 //     const target_camera = app.world.matchComponents(target_camera_id, struct{
-//         translate: *glm.Vec2,
-//         scale: *glm.Vec2,
-//         transform: *glm.Mat4,
-//         inverse_transform: *glm.Mat4,
-//         projection_scale: *glm.Vec2,
-//         view_projection_matrix: *glm.Mat4,
-//         inverse_view_projection_matrix: *glm.Mat4,
+//         translate: *graphics.Vec2,
+//         scale: *graphics.Vec2,
+//         transform: *graphics.Mat4,
+//         inverse_transform: *graphics.Mat4,
+//         projection_scale: *graphics.Vec2,
+//         view_projection_matrix: *graphics.Mat4,
+//         inverse_view_projection_matrix: *graphics.Mat4,
 //     }) orelse return;
 //
 //     const entity_cache = try app.world.newEntity(.{
@@ -167,7 +168,7 @@ fn returnFromModal(app: *App, id: EntityID, modal_camera: EntityID, world_camera
 //     const size: f32 = @min(w_w, w_h) * 0.8;
 //
 //     const spring_entity_translate = try springs.setSpring(
-//         app, entity_id, "translate", glm.Vec2{
+//         app, entity_id, "translate", graphics.Vec2{
 //             .x = w_w/2,
 //             .y = w_h/2,
 //         }, .zero,
@@ -177,7 +178,7 @@ fn returnFromModal(app: *App, id: EntityID, modal_camera: EntityID, world_camera
 //     errdefer { if (spring_entity_translate) |spring| _ = app.world.remove(spring); }
 //
 //     const spring_entity_scale = try springs.setSpring(
-//         app, entity_id, "scale", glm.Vec2{
+//         app, entity_id, "scale", graphics.Vec2{
 //             .x = size,
 //             .y = size,
 //         }, .zero,

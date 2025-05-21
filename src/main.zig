@@ -4,23 +4,21 @@ const Allocator = std.mem.Allocator;
 const gl = @import("gl");
 const sdl = @import("sdl2");
 
-const App = @import("app/index.zig").App;
-const Camera = @import("app/index.zig").OrthoCamera;
-const Window = @import("app/index.zig").Window;
-const Link = @import("app/Link.zig");
+const App = @import("app/App.zig");
 const Node = @import("app/Node.zig");
+const Link = @import("app/Link.zig");
+const Window = @import("app/index.zig").Window;
+
 const world = @import("ecs/world.zig");
 const EntityID = @import("ecs/world.zig").EntityID;
+
+const graphics = @import("graphics/index.zig");
 const entities = @import("entities/index.zig");
-const createGeometry = @import("gl/geometry.zig").createGeometry;
-const createText = @import("gl/text.zig").createText;
-const shd = @import("gl/index.zig").shader;
-const primitives = @import("gl/index.zig").primitives;
-const glm = @import("glm/index.zig");
-const init = @import("init.zig").init;
-const springs = @import("springs.zig");
 const systems = @import("systems/index.zig");
+// const springs = @import("springs.zig");
 const ui = @import("ui.zig");
+
+const initWindow = @import("init.zig").initWindow;
 
 pub fn main() !void {
     var gpa = std.heap.GeneralPurposeAllocator(.{}){};
@@ -31,17 +29,16 @@ pub fn main() !void {
 fn runApp(allocator: Allocator) !void {
     const window_width, const window_height = .{1280, 720};
 
-    const window, const sdl_context = try init(window_width, window_height);
+    try sdl.init(.{ .video = true, .events = true, .audio = true });
     defer sdl.quit();
-    defer sdl.ttf.quit();
-    defer window.destroy();
-    defer sdl.c.SDL_GL_DeleteContext(sdl_context);
 
-    var app = try App.init(allocator, .{
-        .width = @as(i32, window_width),
-        .height = @as(i32, window_height),
-        .sdl_id = window,
-    });
+    try sdl.ttf.init();
+    defer sdl.ttf.quit();
+
+    const window = try initWindow(window_width, window_height);
+    defer window.destroy();
+
+    var app = try App.init(allocator, window);
     defer app.deinit();
 
     app.onLeftDown = leftDown;
@@ -58,82 +55,30 @@ fn runApp(allocator: Allocator) !void {
     const default_font = app.font_map.get("default").?;
     _ = default_font;
 
-    const default_program = gl.createProgram();
-    gl.attachShader(default_program, try shd.compile(shd.default_vertex, .vertex, allocator));
-    gl.attachShader(default_program, try shd.compile(shd.default_fragment, .fragment, allocator));
-    gl.linkProgram(default_program);
+    const default_program, const default_shader = try @import("graphics/shaders/default.zig").register(&app);
+        defer default_program.delete();
+    _ = default_shader;
 
-    const default_shader = shd.Shader{
-        .program = default_program,
-        .locations = &[_]?u32{
-            gl.getUniformLocation(default_program, "u_mvp"),
-            gl.getUniformLocation(default_program, "u_color"),
-        },
-        .load = struct {
-            pub fn load(
-                ctx: shd.Shader.Context,
-                _app: *const App, shader: *const shd.Shader, id: EntityID, transform: *const glm.Mat4,
-            ) !void {
-                const camera_id = _app.world.getComponent(id, EntityID, "camera").?;
-                const camera = _app.world.matchComponents(camera_id.*, struct{
-                    view_projection_matrix: *glm.Mat4,
-                }).?;
+    const texture_program, _ = try @import("graphics/shaders/texture.zig").register(&app);
+    defer texture_program.delete();
 
-                camera.view_projection_matrix.mul(transform).load(shader.locations[0]);
+    var square = try app.registerGeometry("square");
+    try square.loadPrimitive(graphics.Primitive.square);
 
-                if (ctx.get("color")) |color_ptr| {
-                    const color: *const glm.Vec3 = @ptrCast(@alignCast(color_ptr));
-                    gl.uniform3fv(shader.locations[1], &[_][3]f32{ color.toArray() });
-                }
-            }
-        }.load,
-    };
+    var square_lines = try app.registerGeometry("square_lines");
+    try square_lines.loadPrimitive(graphics.Primitive.square_lines);
 
-    try app.registerShader("default", default_shader);
+    var circle = try app.registerGeometry("circle");
+    try circle.loadPrimitive(graphics.Primitive.circle);
 
-    const texture_program = gl.createProgram();
-    gl.attachShader(texture_program, try shd.compile(shd.texture_vertex, .vertex, allocator));
-    gl.attachShader(texture_program, try shd.compile(shd.texture_fragment, .fragment, allocator));
-    gl.linkProgram(texture_program);
+    var arrow = try app.registerGeometry("arrow");
+    try arrow.loadPrimitive(graphics.Primitive.arrow);
 
-    const texture_shader = shd.Shader{
-        .program = texture_program,
-        .locations = &[_]?u32{
-            gl.getUniformLocation(texture_program, "u_mvp"),
-            gl.getUniformLocation(texture_program, "u_tex"),
-        },
-        .load = struct {
-            pub fn load(
-                _: shd.Shader.Context,
-                _app: *const App, shader: *const shd.Shader, id: EntityID, transform: *const glm.Mat4,
-            ) !void {
-                const l_tex = gl.getUniformLocation(shader.program, "u_tex");
+    var circle_selection = try app.registerGeometry("circle_selection");
+    try circle_selection.loadPrimitive(graphics.Primitive.circle_selection);
 
-                const camera_id = _app.world.getComponent(id, EntityID, "camera").?;
-
-                const camera = _app.world.matchComponents(camera_id.*, struct{
-                    view_projection_matrix: *glm.Mat4,
-                }).?;
-
-                camera.view_projection_matrix.mul(transform).load(shader.locations[0]);
-
-                const texture = _app.world.getComponent(id, gl.Texture, "texture").?;
-
-                gl.activeTexture(.texture_0);
-                gl.bindTexture(texture.*, .@"2d");
-                gl.uniform1i(l_tex, 0);
-            }
-        }.load,
-    };
-
-    try app.registerShader("texture", texture_shader);
-
-    try app.registerGeometry("square", primitives.square);
-    try app.registerGeometry("square_lines", primitives.square_lines);
-    try app.registerGeometry("circle", primitives.circle);
-    try app.registerGeometry("arrow", primitives.arrow);
-    try app.registerGeometry("circle_selection", primitives.circle_selection);
-    try app.registerGeometry("square_selection", primitives.square_selection);
+    var square_selection = try app.registerGeometry("square_selection");
+    try square_selection.loadPrimitive(graphics.Primitive.square_selection);
 
     try entities.createSquare(&app, .{ .x = 0.5, .y = 0.5 }, .{ .x = 10, .y = 10 }, .white);
     try entities.createSquare(&app, .{ .x = -0.5, .y = 0.5 }, .{
@@ -161,16 +106,16 @@ fn runApp(allocator: Allocator) !void {
     //     .geometry = square_geometry,
     //     .shader = texture_shader,
     //
-    //     .translate = glm.Vec3{
+    //     .translate = graphics.Vec3{
     //         .x = @as(f32, @floatFromInt(window_width))/2,
     //         .y = @as(f32, @floatFromInt(window_height))/2,
     //         .z = app.newDepth(),
     //     },
     //     .rotate = @as(f32, 0),
-    //     .scale = glm.Vec2{ .x = 400, .y = 400 },
-    //     .local_translate = glm.Vec2.zero,
-    //     .transform = glm.Mat4.identity,
-    //     .inverse_transform = glm.Mat4.identity,
+    //     .scale = graphics.Vec2{ .x = 400, .y = 400 },
+    //     .local_translate = graphics.Vec2.zero,
+    //     .transform = graphics.Mat4.identity,
+    //     .inverse_transform = graphics.Mat4.identity,
     //     .update_transform = {},
     // }) catch return;
     // errdefer _ = app.remove(text_id);
@@ -181,6 +126,9 @@ fn runApp(allocator: Allocator) !void {
     // try app.world.setComponent(text_id, "texture", text.texture);
 
     try entities.createTextBox(&app);
+
+    var transparent_items_list = systems.TransparentItemList.empty;
+    defer transparent_items_list.deinit(allocator);
 
     var timer = try std.time.Timer.start();
     var previous = timer.read();
@@ -204,7 +152,7 @@ fn runApp(allocator: Allocator) !void {
 
         try systems.findIntersections(&app);
 
-        try systems.render(&app, now);
+        try systems.render(&app, &transparent_items_list, now);
     }
 }
 
@@ -225,7 +173,7 @@ fn hold(app: *App, id: EntityID) !void {
     app.world.setFlag(id, "held") catch return;
 
     const item_data = app.world.matchComponents(id, struct{
-        translate: *glm.Vec3,
+        translate: *graphics.Vec3,
         camera: *EntityID,
     }) orelse return;
 
@@ -250,11 +198,11 @@ fn leftUp(app: *App, _: sdl.MouseButtonEvent) !void {
 
     for (held_query_list.items) |held| {
         try app.world.unsetFlag(held.id, "held");
-        try app.world.removeComponent(held.id, glm.Vec2, "hold_offset");
+        try app.world.removeComponent(held.id, graphics.Vec2, "hold_offset");
     }
 }
 
-var camera_position_on_right_click: glm.Vec2 = .zero;
+var camera_position_on_right_click: graphics.Vec2 = .zero;
 
 fn leftClick(app: *App, _: sdl.MouseButtonEvent) !void {
     const mods = sdl.getModState();
@@ -307,7 +255,7 @@ fn deselectAll(app: *App, except_id: ?EntityID) void {
 }
 
 fn rightDown(app: *App, _: sdl.MouseButtonEvent) !void {
-    const translate = app.world.getComponent(app.world_camera, glm.Vec3, "translate")
+    const translate = app.world.getComponent(app.world_camera, graphics.Vec3, "translate")
         orelse return error.InvalidCamera;
     camera_position_on_right_click = translate.vec2();
 }

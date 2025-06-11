@@ -5,7 +5,7 @@ const sdl = @import("sdl2");
 const index = @import("index.zig");
 const graphics = @import("../graphics/index.zig");
 
-const Rope = @import("../Rope.zig");
+const Rope = @import("../rope/Rope.zig");
 const App = @import("../app/App.zig");
 const EntityID = @import("../ecs/index.zig").EntityID;
 const Cursor = @import("../app/index.zig").Cursor;
@@ -16,10 +16,6 @@ pub fn createTextBox(app: *App) !void {
     const default_shader = app.shader_map.get("default").?;
     const texture_shader = app.shader_map.get("texture").?;
     const font = app.font_map.get("default").?;
-
-    const rope = try Rope.init(app.allocator, 64, "");
-    const rope_text = try rope.printZ(app.allocator);
-    defer app.allocator.free(rope_text);
 
     const side_length: f32 = 0x180.0;
 
@@ -69,17 +65,10 @@ pub fn createTextBox(app: *App) !void {
     try app.world.setComponent(input_id, "cursor", cursor_id);
     errdefer app.world.removeComponent(input_id, EntityID, "cursor") catch {};
 
-    const text_color = sdl.Color{ .r = 0xFF, .g = 0x00, .b = 0x00 };
-
     const text_entity_side_length = side_length - 16;
 
     const text_id = try app.world.newEntity(.{
-        .rope = rope,
-        // logical cursor separate from rendered cursor
-        // Expand to multiple selections
-        .cursor = Cursor{},
-        .font = font,
-        .text_color = text_color,
+        .editor = try App.Editor.init(app.allocator, font, text_entity_side_length),
 
         .camera = app.screen_camera,
         .geometry = square_geometry,
@@ -94,6 +83,9 @@ pub fn createTextBox(app: *App) !void {
         .update_transform = {},
     });
     errdefer _ = app.remove(text_id);
+
+    const editor = app.world.getComponent(text_id, App.Editor, "editor").?;
+    editor.id = text_id;
 
     try app.world.setComponent(input_id, "text", text_id);
     // dont add text as a render node. It renders when the text box renders

@@ -1,230 +1,32 @@
 const std = @import("std");
-
 const Allocator = std.mem.Allocator;
 
+const Font = @import("../graphics/Font.zig");
+
+const Id = @import("index.zig").Id;
+const LeafSize = @import("index.zig").LeafSize;
+
+const Node = @import("WordNode.zig");
+
 // Binary tree for efficient mutable text storage for text editors
+// Separates chunks by word boundaries instead of bytes
+// Tracks word length in pixels by its font
 
-const LeafSize = u8;
-
-leaf_size: LeafSize = 64,
 counter: Id,
 root: Id,
-nodes: Nodes,
+nodes: Node.Nodes,
 len: usize,
+font: Font,
 
 const Rope = @This();
-const Id = u64;
-pub const Nodes = std.AutoHashMapUnmanaged(Id, Node);
 
-const InternalNode = struct {
-    left: Id,
-    right: Id,
-};
-
-// Implemented as a ring buffer. Capacity is always leaf_size
-const LeafNode = struct {
-    buffer: [*]u8,
-    start: LeafSize,
-
-    pub fn insert(leaf: *LeafNode, capacity: LeafSize, weight: LeafSize, text: []const u8, index: usize) !void {
-        if (weight + text.len > capacity)
-            return error.Overflow;
-
-        if (index > weight)
-            return error.Overflow;
-
-        var i = weight;
-        while (i > index) : (i -= 1) {
-            const from = (leaf.start + i - 1) % capacity;
-            const to = (leaf.start + i - 1 + text.len) % capacity;
-            leaf.buffer[to] = leaf.buffer[from];
-        }
-
-        var j: LeafSize = 0;
-        while (j < text.len) : (j += 1) {
-            leaf.buffer[(leaf.start + index + j) % capacity] = text[j];
-        }
-    }
-
-    pub fn remove(leaf: *LeafNode, capacity: LeafSize, weight: LeafSize, index: LeafSize, n: LeafSize) !void {
-        if (index == 0) {
-            leaf.start = (leaf.start + @min(n, weight)) % capacity;
-        } else if (index + n >= weight) {
-            // Just adjust weight
-            return;
-        } else if (index < weight) {
-            var i = index;
-            while (i < weight) : (i += 1) {
-                const from = (leaf.start + i + n) % capacity;
-                const to = (leaf.start + i) % capacity;
-                leaf.buffer[to] = leaf.buffer[from];
-            }
-        }
-    }
-
-    pub fn print(
-        leaf: LeafNode, allocator: Allocator, capacity: LeafSize, weight: LeafSize, text_array: *std.ArrayListUnmanaged(u8),
-    ) !void {
-        const end = leaf.start + weight;
-        if (end > capacity) {
-            try text_array.appendSlice(allocator, leaf.buffer[leaf.start..capacity]);
-            try text_array.appendSlice(allocator, leaf.buffer[0..end % capacity]);
-        } else {
-            try text_array.appendSlice(allocator, leaf.buffer[leaf.start..end]);
-        }
-    }
-
-    pub fn printRange(
-        leaf: LeafNode, allocator: Allocator, capacity: LeafSize, weight: LeafSize, text_array: *std.ArrayListUnmanaged(u8),
-        index: LeafSize, n: LeafSize,
-    ) !void {
-        var i = @min(index, weight);
-        while (i < index + @min(n, weight)) : (i += 1) {
-            try text_array.append(allocator, leaf.buffer[(leaf.start + i) % capacity]);
-        }
-    }
-};
-
-test "LeafNode.insert" {
-    const allocator = std.testing.allocator;
-
-    const Test = struct{
-        pub fn testLeafInsert(
-            start: LeafSize, initial_text: []const u8, index: LeafSize,
-            expected_text: []const u8,
-        ) !void {
-            var buffer = [_]u8{0} ** 64;
-
-            var i: usize = 0;
-            while (i < initial_text.len) : (i += 1) {
-                buffer[(start + i) % 64] = initial_text[i];
-            }
-
-            var text_array = std.ArrayListUnmanaged(u8).empty;
-            defer text_array.deinit(allocator);
-
-            var leaf = LeafNode{
-                .buffer = &buffer,
-                .start = start,
-            };
-
-            try leaf.insert(64, @truncate(initial_text.len), "world", index);
-            text_array.clearAndFree(allocator);
-            try leaf.print(allocator, 64, @truncate(initial_text.len + 5), &text_array);
-            try std.testing.expectEqualStrings(expected_text, text_array.items);
-        }
-    };
-
-    try Test.testLeafInsert(0, "hello", 0, "worldhello");
-    try Test.testLeafInsert(0, "hello", 1, "hworldello");
-    try Test.testLeafInsert(0, "hello", 5, "helloworld");
-    try Test.testLeafInsert(63, "hello", 1, "hworldello");
-    try Test.testLeafInsert(0, "zz", 1, "zworldz");
-    try Test.testLeafInsert(0, "abcdabcdabcdabcdabcdabcdabcdabcda", 0, "worldabcdabcdabcdabcdabcdabcdabcdabcda");
-}
-
-test "LeafNode.remove" {
-    const allocator = std.testing.allocator;
-
-    const Test = struct{
-        pub fn testLeafRemove(
-            start: LeafSize, initial_text: []const u8, index: LeafSize, n: LeafSize,
-            expected_text: []const u8,
-        ) !void {
-            var buffer = [_]u8{0} ** 64;
-
-            var i: usize = 0;
-            while (i < initial_text.len) : (i += 1) {
-                buffer[(start + i) % 64] = initial_text[i];
-            }
-
-            var text_array = std.ArrayListUnmanaged(u8).empty;
-            defer text_array.deinit(allocator);
-
-            var leaf = LeafNode{
-                .buffer = &buffer,
-                .start = start,
-            };
-
-            try leaf.remove(64, @truncate(initial_text.len), index, n);
-            text_array.clearAndFree(allocator);
-            try leaf.print(allocator, 64, @truncate(initial_text.len - @min(initial_text.len - index, n)), &text_array);
-            try std.testing.expectEqualStrings(expected_text, text_array.items);
-        }
-    };
-
-    try Test.testLeafRemove(0, "hello", 0, 0, "hello");
-    try Test.testLeafRemove(0, "hello", 0, 1, "ello");
-    try Test.testLeafRemove(0, "hello", 0, 5, "");
-
-    try Test.testLeafRemove(0, "hello", 1, 0, "hello");
-    try Test.testLeafRemove(0, "hello", 1, 1, "hllo");
-    try Test.testLeafRemove(0, "hello", 1, 5, "h");
-
-    try Test.testLeafRemove(0, "hello", 5, 0, "hello");
-    try Test.testLeafRemove(0, "hello", 5, 1, "hello");
-
-    try Test.testLeafRemove(63, "hello", 0, 0, "hello");
-    try Test.testLeafRemove(63, "hello", 0, 1, "ello");
-    try Test.testLeafRemove(63, "hello", 0, 2, "llo");
-    try Test.testLeafRemove(63, "hello", 0, 5, "");
-}
-
-pub const Node = struct {
-    weight: usize,
-    data: union(enum) {
-        internal: InternalNode,
-        leaf: LeafNode,
-    },
-
-    pub fn len(nodes: Nodes, id: Id) usize {
-        if (nodes.get(id)) |node| return switch (node.data) {
-            .internal => |internal| Node.len(nodes, internal.left) + Node.len(nodes, internal.right),
-            .leaf => node.weight,
-        };
-        return 0;
-    }
-
-    pub fn print(allocator: Allocator, capacity: LeafSize, nodes: Nodes, text_array: *std.ArrayListUnmanaged(u8), id: Id) !void {
-        if (nodes.get(id)) |node| switch (node.data) {
-            .internal => |internal| {
-                try Node.print(allocator, capacity, nodes, text_array, internal.left);
-                try Node.print(allocator, capacity, nodes, text_array, internal.right);
-            },
-            .leaf => |leaf| try leaf.print(allocator, capacity, @truncate(node.weight), text_array),
-        };
-    }
-
-    pub fn printRange(
-        allocator: Allocator, capacity: LeafSize, nodes: Nodes, text_array: *std.ArrayListUnmanaged(u8), id: Id,
-        index: usize, n: usize,
-    ) !void {
-        if (nodes.get(id)) |node| switch (node.data) {
-            .internal => |internal| {
-                if (index < node.weight) {
-                    try Node.printRange(allocator, capacity, nodes, text_array, internal.left, index, n);
-
-                    if (index + n > node.weight) {
-                        try Node.printRange(allocator, capacity, nodes, text_array, internal.right, 0, index + n - node.weight);
-                    }
-                } else {
-                    try Node.printRange(allocator, capacity, nodes, text_array, internal.right, index - node.weight, n);
-                }
-            },
-            .leaf => |leaf| {
-                try leaf.printRange(allocator, capacity, @truncate(node.weight), text_array, @truncate(index), @truncate(n));
-            },
-        };
-    }
-};
-
-pub fn init(allocator: Allocator, leaf_size: LeafSize, text: []const u8) !Rope {
+pub fn init(allocator: Allocator, font: Font, text: []const u8) !Rope {
     var rope = Rope{
-        .leaf_size = leaf_size,
         .counter = 0,
         .nodes = .empty,
         .root = undefined,
         .len = undefined,
+        .font = font,
     };
     rope.root = try rope.build(allocator, text);
     rope.len = Node.len(rope.nodes, rope.root);
@@ -233,6 +35,7 @@ pub fn init(allocator: Allocator, leaf_size: LeafSize, text: []const u8) !Rope {
 }
 
 test init {
+    std.debug.print("init\n", .{});
     const allocator = std.testing.allocator;
 
     {
@@ -426,7 +229,7 @@ test insert {
                 return err;
             };
 
-            const printed_text = try rope.print(allocator, rope.root);
+            const printed_text = try rope.print(allocator);
             defer allocator.free(printed_text);
             std.testing.expectEqualStrings(expected_text, printed_text) catch |err| {
                 rope.printAllNodes(allocator);
@@ -542,7 +345,7 @@ test remove {
 
             try rope.remove(allocator, index, n);
 
-            const printed_text = try rope.print(allocator, rope.root);
+            const printed_text = try rope.print(allocator);
             defer allocator.free(printed_text);
 
             std.testing.expectEqualStrings(expected_text, printed_text) catch |err| {
@@ -694,11 +497,11 @@ fn rotateRight(rope: *Rope, a: Id) !Id {
     return b;
 }
 
-pub fn print(rope: *const Rope, allocator: Allocator, id: Id) ![]const u8 {
+pub fn print(rope: *const Rope, allocator: Allocator) ![]const u8 {
     var text_array = std.ArrayListUnmanaged(u8).empty;
     defer text_array.deinit(allocator);
 
-    try Node.print(allocator, rope.leaf_size, rope.nodes, &text_array, id);
+    try Node.print(allocator, rope.leaf_size, rope.nodes, &text_array, rope.root);
     return text_array.toOwnedSlice(allocator);
 }
 
@@ -709,7 +512,7 @@ test print {
     var rope = try Rope.init(allocator, 64, text);
     defer rope.deinit(allocator);
 
-    const printed_text = try rope.print(allocator, rope.root);
+    const printed_text = try rope.print(allocator);
     defer allocator.free(printed_text);
 
     try std.testing.expectEqualStrings(text, printed_text);

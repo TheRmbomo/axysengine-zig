@@ -39,9 +39,6 @@ fn renderCamera(app: *App, transparent_items_list: *TransparentItemList, camera_
     gl.depthMask(true);
     gl.clear(.{ .depth = true });
 
-    // var transparent_items_list = std.ArrayListUnmanaged(RenderItem).empty;
-    // defer transparent_items_list.deinit(app.allocator);
-
     var maybe_node = app.render_list.first;
     while (maybe_node) |node| {
         maybe_node = node.next;
@@ -56,9 +53,13 @@ fn renderCamera(app: *App, transparent_items_list: *TransparentItemList, camera_
         const item = app.world.matchComponents(id, RenderQuery).?;
         if (app.world.getComponent(id, EntityID, "camera").?.* != camera_id) continue;
 
-        try drawSelection(app, camera_id, item);
         try drawItem(app, camera_id, item);
+
+        gl.depthFunc(.less_or_equal);
+        try drawSelection(app, camera_id, item);
         try drawTextBox(app, camera_id, item, time);
+        gl.depthFunc(.less);
+
         try addTextureRender(app, camera_id, item, transparent_items_list);
     }
 
@@ -109,8 +110,6 @@ fn drawSelection(app: *App, camera_id: EntityID, item: RenderQuery) !void {
 
     const transform = item.transform.*;
 
-    gl.depthFunc(.less_or_equal);
-
     // Move forward above its parent
     // transform.mulWith(&graphics.Mat4.translate(0, 0, -1 * std.math.floatEps(f32)));
 
@@ -120,8 +119,6 @@ fn drawSelection(app: *App, camera_id: EntityID, item: RenderQuery) !void {
         .color = if (item.id != app.input_focused) .cyan else .magenta,
     } });
     app.world.getComponent(item.id, graphics.Geometry, "selection_geometry").?.draw();
-
-    gl.depthFunc(.less);
 }
 
 fn addTextureRender(
@@ -136,9 +133,6 @@ fn addTextureRender(
 
     // Move in front of parent
     // transform.mulWith(&graphics.Mat4.translate(0, 0, -1.0 * std.math.floatEps(f32)));
-
-    gl.depthFunc(.less_or_equal);
-    defer gl.depthFunc(.less);
 
     // var height_multiplier: f32 = 0x.E;
     // if (app.world.getComponent(id, sdl.Surface, "text")) |text| {
@@ -170,9 +164,6 @@ fn drawTextBox(app: *App, camera_id: EntityID, item: RenderQuery, time: u64) !vo
         text: *const EntityID,
         blink_offset: *u64,
     }).?;
-
-    gl.disable(.depth_test);
-    defer gl.enable(.depth_test);
 
     if (app.world.hasComponent(text_box.text.*, sdl.Surface, "text")) {
         const text_entity = app.world.matchComponents(text_box.text.*, RenderQuery).?;

@@ -7,14 +7,14 @@ const sdl = @import("sdl2");
 const AppModule = @import("index.zig");
 const systems = @import("../systems/index.zig");
 const graphics = @import("../graphics/index.zig");
-const editor = @import("editor.zig");
 
-const Rope = @import("../Rope.zig");
+const Rope = @import("../rope/Rope.zig");
 const World = @import("../ecs/world.zig").World;
 const EntityID = @import("../ecs/world.zig").EntityID;
 
 pub const Link = @import("Link.zig");
 pub const Node = @import("Node.zig");
+pub const Editor = @import("Editor.zig");
 
 const App = @This();
 
@@ -45,6 +45,7 @@ mouse_dragging_right: bool = false,
 
 hovered: ?EntityID = null,
 input_focused: ?EntityID = null,
+key_map: KeyMap,
 
 node_node_allocator: std.heap.MemoryPool(NodeNode),
 nodes: std.DoublyLinkedList(Node),
@@ -71,6 +72,21 @@ pub const NodeNode = std.DoublyLinkedList(Node).Node;
 pub const LinkEndNode = std.DoublyLinkedList(Link.LinkEnd).Node;
 pub const LinkPtr = *align(std.heap.MemoryPool(Link).item_alignment) Link;
 
+const KeyMap = struct {
+    map: std.AutoHashMap(sdl.Keycode, bool),
+
+    pub fn init (allocator: Allocator) @This() { return .{ .map = .init(allocator) }; }
+    pub fn deinit (self: *@This()) void { self.map.deinit(); }
+                                                 
+    pub fn get(self: *const @This(), key: sdl.Keycode) bool {
+        return self.map.get(key) orelse false;
+    }                                                                                
+
+    pub fn set(self: *@This(), key: sdl.Keycode, value: bool) void {
+        self.map.put(key, value) catch {};                                           
+    }
+};
+
 pub fn init(allocator: std.mem.Allocator, window: AppModule.Window) !App {
     const aspect = @as(f32, @floatFromInt(window.width))/@as(f32, @floatFromInt(window.height));
     const world_height = 2.5;
@@ -84,9 +100,12 @@ pub fn init(allocator: std.mem.Allocator, window: AppModule.Window) !App {
         .allocator = allocator,
         .world = try .init(allocator),
         .mouse = .zero,
+        .key_map = .init(allocator),
+
         .window = window,
         .screen_camera = undefined,
         .world_camera = undefined,
+
         .render_allocator = .init(allocator),
         .transparency_sentinel = undefined,
 
@@ -181,6 +200,8 @@ fn pollEvents(app: *App) !void {
         .quit => app.running = false,
 
         .key_down => |key| {
+            app.key_map.set(key.keycode, true);
+
             if (key.keycode == sdl.Keycode.escape) {
                 if (app.active_link) |active_link| {
                     app.remove(active_link);
@@ -205,11 +226,32 @@ fn pollEvents(app: *App) !void {
             }
 
             if (app.input_focused) |input_focused| {
+                const editor = app.world.getComponent(
+                    app.world.getComponent(input_focused, EntityID, "text").?.*,
+                    Editor,
+                    "editor",
+                ).?;
+
+                const ctrl = app.key_map.get(.left_control) or app.key_map.get(.right_control);
+
                 switch (key.keycode) {
                     .@"return",
                     // I don't know what key return_2 is
                     .return_2,
-                    .keypad_enter => try editor.insertCharacter(app, input_focused, "\n"),
+                    .keypad_enter => try editor.insertText(app, input_focused, "\n"),
+
+                    .c => {
+                        if (ctrl) {
+                            std.debug.print("copy\n", .{});
+                        }
+                    },
+                    .v => {
+                        if (ctrl) {
+                            const s = (try sdl.Clipboard.get()) orelse &[_]u8{};
+                            defer sdl.Clipboard.free(s);
+                            try editor.insertText(app, input_focused, s);
+                        }
+                    },
 
                     .right => {
                         const text_id = app.world.getComponent(input_focused, EntityID, "text") orelse return;
@@ -280,7 +322,7 @@ fn pollEvents(app: *App) !void {
                 return;
             }
 
-            if (key.keycode == sdl.Keycode.d) {
+            if (key.keycode == sdl.Keycode.delete) {
                 if (app.hovered) |id| {
                     app.hovered = null;
                     if (app.input_focused == id) app.input_focused = null;
@@ -288,11 +330,19 @@ fn pollEvents(app: *App) !void {
                 }
             }
         },
-        .key_up => |_| {},
+        .key_up => |key| {
+            app.key_map.set(key.keycode, false);
+        },
 
         .text_input => |e| {
             if (app.input_focused) |input_focused| {
-                try editor.insertCharacter(app, input_focused, e.text[0..1]);
+                const editor = app.world.getComponent(
+                    app.world.getComponent(input_focused, EntityID, "text").?.*,
+                    Editor,
+                    "editor",
+                ).?;
+
+                try editor.insertText(app, input_focused, e.text[0..1]);
                 return;
             }
         },

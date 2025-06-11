@@ -51,7 +51,6 @@ pub const Range = struct{
         writer: anytype,
     ) !void {
         _ = try writer.print("[{d:0<.2}:{d:0<.2}]", .{self.min, self.max});
-        std.debug.print("", .{});
     }
 };
 
